@@ -35,7 +35,14 @@ function formatDateRange(start, end) {
   return start ? `From ${fmt(start)}` : `Until ${fmt(end)}`;
 }
 
-export default function RoutePlanner({ initialTrip, initialStops, initialLegs, userId }) {
+export default function RoutePlanner({
+  initialTrip,
+  initialStops,
+  initialLegs,
+  userId,
+  embedded = false,
+  onStopsUpdated,
+}) {
   const [trip] = useState(initialTrip);
   const [stops, setStops] = useState(initialStops);
   const [legs, setLegs] = useState(initialLegs);
@@ -94,7 +101,9 @@ export default function RoutePlanner({ initialTrip, initialStops, initialLegs, u
     try {
       if (modalState.mode === 'edit') {
         const updated = await updateStopDetails(supabase, modalState.stop.id, stopInput);
-        setStops((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+        const nextStops = stops.map((s) => (s.id === updated.id ? updated : s));
+        setStops(nextStops);
+        onStopsUpdated?.(nextStops, legs);
       } else {
         const result = await insertStopAndPersist(supabase, {
           tripId: trip.id,
@@ -108,6 +117,7 @@ export default function RoutePlanner({ initialTrip, initialStops, initialLegs, u
         });
         setStops(result.stops);
         setLegs(result.legs);
+        onStopsUpdated?.(result.stops, result.legs);
       }
     } finally {
       setBusy(false);
@@ -131,6 +141,7 @@ export default function RoutePlanner({ initialTrip, initialStops, initialLegs, u
       });
       setStops(result.stops);
       setLegs(result.legs);
+      onStopsUpdated?.(result.stops, result.legs);
     } catch (err) {
       setError(err?.message || 'Failed to reorder stops.');
     } finally {
@@ -153,6 +164,7 @@ export default function RoutePlanner({ initialTrip, initialStops, initialLegs, u
       });
       setStops(result.stops);
       setLegs(result.legs);
+      onStopsUpdated?.(result.stops, result.legs);
     } catch (err) {
       setError(err?.message || 'Failed to delete stop.');
     } finally {
@@ -181,88 +193,92 @@ export default function RoutePlanner({ initialTrip, initialStops, initialLegs, u
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/trips"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-slate-900"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to My Trips
-        </Link>
+      {!embedded && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              href="/trips"
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 transition hover:text-slate-900"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Back to My Trips
+            </Link>
 
-        {busy && (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Saving route changes...
-          </span>
-        )}
-      </div>
-
-      {/* Trip Header Summary */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">{trip.title}</h1>
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                {trip.currency} ({getCurrencySymbol(trip.currency)})
+            {busy && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Saving route changes...
               </span>
-            </div>
+            )}
+          </div>
 
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-600">
-              {(trip.origin || trip.destination) && (
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="h-4 w-4 text-teal-600" />
-                  <span>
-                    {trip.origin || 'Origin'} → {trip.destination || 'Destination'}
+          {/* Trip Header Summary */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-bold tracking-tight text-slate-900">{trip.title}</h1>
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                    {trip.currency} ({getCurrencySymbol(trip.currency)})
                   </span>
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="h-4 w-4 text-slate-400" />
-                <span>{formatDateRange(trip.start_date, trip.end_date)}</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <Route className="h-4 w-4 text-slate-400" />
-                <span>
-                  {stops.length} {stops.length === 1 ? 'stop' : 'stops'} · {legs.length}{' '}
-                  {legs.length === 1 ? 'travel leg' : 'travel legs'}
-                </span>
-              </span>
+                </div>
+
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-slate-600">
+                  {(trip.origin || trip.destination) && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="h-4 w-4 text-teal-600" />
+                      <span>
+                        {trip.origin || 'Origin'} → {trip.destination || 'Destination'}
+                      </span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="h-4 w-4 text-slate-400" />
+                    <span>{formatDateRange(trip.start_date, trip.end_date)}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Route className="h-4 w-4 text-slate-400" />
+                    <span>
+                      {stops.length} {stops.length === 1 ? 'stop' : 'stops'} · {legs.length}{' '}
+                      {legs.length === 1 ? 'travel leg' : 'travel legs'}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyInvite}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  {copiedCode ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      Copied {trip.invite_code}
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5 text-slate-400" />
+                      Invite: {trip.invite_code}
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openInsertModal(stops.length)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add Stop
+                </button>
+              </div>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCopyInvite}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
-            >
-              {copiedCode ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-600" />
-                  Copied {trip.invite_code}
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5 text-slate-400" />
-                  Invite: {trip.invite_code}
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => openInsertModal(stops.length)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" />
-              Add Stop
-            </button>
-          </div>
-        </div>
-      </section>
+          </section>
+        </>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -280,15 +296,34 @@ export default function RoutePlanner({ initialTrip, initialStops, initialLegs, u
             </p>
           </div>
           {stops.length > 0 && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => openInsertModal(0)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add stop at start
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {embedded && busy && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-3 py-1 text-xs font-medium text-teal-700">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Saving...
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => openInsertModal(0)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add stop at start
+              </button>
+              {embedded && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => openInsertModal(stops.length)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-700 disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Stop
+                </button>
+              )}
+            </div>
           )}
         </div>
 

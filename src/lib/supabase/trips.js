@@ -23,7 +23,8 @@ export async function fetchUserTrips(supabase) {
       created_by,
       created_at,
       stops(count),
-      trip_members(role, user_id, left_at)
+      trip_members(role, user_id, left_at),
+      expenses(amount_paise)
     `)
     .order('created_at', { ascending: false });
 

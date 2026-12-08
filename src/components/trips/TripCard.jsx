@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import { ArrowRight, Calendar, MapPin, Route } from 'lucide-react';
+import { ArrowRight, Calendar, MapPin, Route, Users, Wallet } from 'lucide-react';
 import { getCurrencySymbol } from '@/lib/route/travelModes';
+import { formatPaise } from '@/lib/expenses/expenseCalculations';
 
 function formatShortDate(dateStr) {
   if (!dateStr) return null;
@@ -13,6 +14,11 @@ function formatShortDate(dateStr) {
 
 export default function TripCard({ trip }) {
   const stopCount = trip.stops?.[0]?.count ?? 0;
+  const activeMemberCount = (trip.trip_members || []).filter((m) => !m.left_at).length;
+  const totalSpendPaise = (trip.expenses || []).reduce(
+    (sum, e) => sum + (e.amount_paise || 0),
+    0
+  );
   const startText = formatShortDate(trip.start_date);
   const endText = formatShortDate(trip.end_date);
 
@@ -55,10 +61,22 @@ export default function TripCard({ trip }) {
             : 'Dates flexible'}
         </span>
 
-        <span className="inline-flex items-center gap-1 font-medium text-teal-700">
-          <Route className="h-3.5 w-3.5" />
-          {stopCount} {stopCount === 1 ? 'stop' : 'stops'}
-        </span>
+        <div className="flex items-center gap-3">
+          {activeMemberCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-slate-600">
+              <Users className="h-3.5 w-3.5 text-slate-400" />
+              {activeMemberCount}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1 font-medium text-teal-700">
+            <Route className="h-3.5 w-3.5" />
+            {stopCount} {stopCount === 1 ? 'stop' : 'stops'}
+          </span>
+          <span className="inline-flex items-center gap-1 font-semibold text-slate-800">
+            <Wallet className="h-3.5 w-3.5 text-slate-400" />
+            {formatPaise(totalSpendPaise, trip.currency)}
+          </span>
+        </div>
       </div>
     </Link>
   );

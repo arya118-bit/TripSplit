@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { fetchUserTrips } from '@/lib/supabase/trips';
 import TripsDashboard from '@/components/trips/TripsDashboard';
+import TripsLoading from './loading';
 
 async function TripsLoader() {
   const supabase = await createClient();
@@ -41,14 +42,7 @@ async function TripsLoader() {
 
 export default function TripsPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="space-y-4">
-          <div className="h-10 w-48 animate-pulse rounded-xl bg-slate-200" />
-          <div className="h-64 animate-pulse rounded-2xl bg-slate-200" />
-        </div>
-      }
-    >
+    <Suspense fallback={<TripsLoading />}>
       <TripsLoader />
     </Suspense>
   );
