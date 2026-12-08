@@ -16,7 +16,11 @@ WHERE schemaname = 'public'
     'stops',
     'route_legs',
     'expenses',
-    'expense_shares'
+    'expense_shares',
+    'ai_provider_configs',
+    'ai_generations',
+    'ai_suggestions',
+    'ai_conversations'
   )
 ORDER BY tablename;
 
@@ -43,7 +47,11 @@ WHERE schemaname = 'public'
     'stops',
     'route_legs',
     'expenses',
-    'expense_shares'
+    'expense_shares',
+    'ai_provider_configs',
+    'ai_generations',
+    'ai_suggestions',
+    'ai_conversations'
   )
 ORDER BY tablename, indexname;
 

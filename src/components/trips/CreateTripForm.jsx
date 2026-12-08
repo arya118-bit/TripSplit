@@ -1,14 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { Calendar, Compass, Loader2, MapPin, Plus, X } from 'lucide-react';
+import { Calendar, Compass, Loader2, Plus, X } from 'lucide-react';
 import { SUPPORTED_CURRENCIES } from '@/lib/route/travelModes';
+import LocationSearchInput from '@/components/maps/LocationSearchInput';
 import TravelModeSelector from '@/components/route/TravelModeSelector';
 
 export default function CreateTripForm({ onCreate, onCancel }) {
   const [title, setTitle] = useState('');
   const [origin, setOrigin] = useState('');
+  const [originCoords, setOriginCoords] = useState(null);
   const [destination, setDestination] = useState('');
+  const [destinationCoords, setDestinationCoords] = useState(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [currency, setCurrency] = useState('INR');
@@ -37,6 +40,8 @@ export default function CreateTripForm({ onCreate, onCancel }) {
         title: title.trim(),
         origin: origin.trim(),
         destination: destination.trim(),
+        originCoords,
+        destinationCoords,
         startDate: startDate || null,
         endDate: endDate || null,
         currency,
@@ -104,34 +109,38 @@ export default function CreateTripForm({ onCreate, onCancel }) {
           <label className="mb-1.5 block text-sm font-medium text-slate-700">
             Origin *
           </label>
-          <div className="relative">
-            <MapPin className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-emerald-600" />
-            <input
-              type="text"
-              required
-              value={origin}
-              onChange={(e) => setOrigin(e.target.value)}
-              placeholder="e.g., Mumbai"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
-            />
-          </div>
+          <LocationSearchInput
+            required
+            value={origin}
+            onChangeText={setOrigin}
+            coords={originCoords}
+            onChangeCoords={setOriginCoords}
+            onSelectPlace={(place) => {
+              setOrigin(place.name || place.displayName);
+              setOriginCoords({ latitude: place.latitude, longitude: place.longitude });
+            }}
+            iconColorClass="text-emerald-600"
+            placeholder="e.g., Mumbai"
+          />
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-slate-700">
             Destination *
           </label>
-          <div className="relative">
-            <MapPin className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-amber-600" />
-            <input
-              type="text"
-              required
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-              placeholder="e.g., Goa"
-              className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
-            />
-          </div>
+          <LocationSearchInput
+            required
+            value={destination}
+            onChangeText={setDestination}
+            coords={destinationCoords}
+            onChangeCoords={setDestinationCoords}
+            onSelectPlace={(place) => {
+              setDestination(place.name || place.displayName);
+              setDestinationCoords({ latitude: place.latitude, longitude: place.longitude });
+            }}
+            iconColorClass="text-amber-600"
+            placeholder="e.g., Goa"
+          />
         </div>
 
         <div>

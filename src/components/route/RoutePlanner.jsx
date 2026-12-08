@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -21,6 +21,8 @@ import {
   updateStopDetails,
 } from '@/lib/supabase/trips';
 import { getCurrencySymbol } from '@/lib/route/travelModes';
+import { isValidLatLng } from '@/lib/maps/routeGeometry';
+import LazyTripRouteMap from '@/components/maps/LazyTripRouteMap';
 import RouteLegConnector from './RouteLegConnector';
 import StopCard from './StopCard';
 import StopFormModal from './StopFormModal';
@@ -47,8 +49,18 @@ export default function RoutePlanner({
   const [stops, setStops] = useState(initialStops);
   const [legs, setLegs] = useState(initialLegs);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setStops(initialStops);
+  }, [initialStops]);
+
+  useEffect(() => {
+    setLegs(initialLegs);
+  }, [initialLegs]);
   const [error, setError] = useState('');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [selectedStopId, setSelectedStopId] = useState(null);
+  const attemptedAutoGeocodeRef = useRef(new Set());
 
   // Modal state: either adding at an index or editing an existing stop
   const [modalState, setModalState] = useState(null);
@@ -178,18 +190,101 @@ export default function RoutePlanner({
     setError('');
 
     const previousLegs = legs;
-    setLegs((prev) =>
-      prev.map((item) => (item.id === leg.id ? { ...item, transport_mode: nextMode } : item))
+    const optimisticLegs = legs.map((item) =>
+      item.id === leg.id ? { ...item, transport_mode: nextMode } : item
     );
+    setLegs(optimisticLegs);
 
     try {
       const updated = await updateLegTravelMode(supabase, leg.id, nextMode);
-      setLegs((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      const savedLegs = optimisticLegs.map((item) =>
+        item.id === updated.id ? updated : item
+      );
+      setLegs(savedLegs);
+      onStopsUpdated?.(stops, savedLegs);
     } catch (err) {
       setLegs(previousLegs);
       setError(err?.message || 'Failed to update travel mode.');
     }
   }
+
+  const handleGeocodeMissingStops = useCallback(
+    async (missingStops) => {
+      const targets = (missingStops || []).filter(
+        (s) => !isValidLatLng(s.latitude, s.longitude) && (s.location_name || s.title)
+      );
+      if (targets.length === 0) return;
+
+      const res = await fetch('/api/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          places: targets.map((s) => ({
+            id: s.id,
+            query: s.location_name || s.title,
+          })),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not locate missing stops.');
+      }
+
+      const byId = new Map((data.results || []).map((r) => [r.id, r]));
+      const supabase = createClient();
+
+      const updatedById = new Map();
+      await Promise.all(
+        targets.map(async (s) => {
+          const geo = byId.get(s.id);
+          if (isValidLatLng(geo?.latitude, geo?.longitude)) {
+            const { data: saved } = await supabase
+              .from('stops')
+              .update({
+                latitude: Number(geo.latitude),
+                longitude: Number(geo.longitude),
+              })
+              .eq('id', s.id)
+              .select('*')
+              .single();
+            updatedById.set(
+              s.id,
+              saved || {
+                ...s,
+                latitude: Number(geo.latitude),
+                longitude: Number(geo.longitude),
+              }
+            );
+          }
+        })
+      );
+
+      if (updatedById.size === 0) return;
+
+      setStops((prev) => {
+        const next = prev.map((s) => updatedById.get(s.id) || s);
+        onStopsUpdated?.(next, legs);
+        return next;
+      });
+    },
+    [legs, onStopsUpdated]
+  );
+
+  // Automatically locate stops created/saved without coordinates once per stop ID
+  useEffect(() => {
+    const unattempted = stops.filter(
+      (s) =>
+        !isValidLatLng(s.latitude, s.longitude) &&
+        !attemptedAutoGeocodeRef.current.has(s.id) &&
+        (s.location_name || s.title)
+    );
+    if (unattempted.length === 0) return;
+
+    unattempted.forEach((s) => attemptedAutoGeocodeRef.current.add(s.id));
+    handleGeocodeMissingStops(unattempted).catch(() => {
+      // Non-blocking: user can still click Locate Stops manually
+    });
+  }, [stops, handleGeocodeMissingStops]);
 
   return (
     <div className="space-y-6">
@@ -284,6 +379,18 @@ export default function RoutePlanner({
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
         </div>
+      )}
+
+      {stops.length > 0 && (
+        <LazyTripRouteMap
+          stops={stops}
+          legs={legs}
+          selectedStopId={selectedStopId}
+          onSelectStop={setSelectedStopId}
+          onGeocodeMissingStops={handleGeocodeMissingStops}
+          showRouteSummary
+          heightClass="h-[360px] sm:h-[430px] lg:h-[500px]"
+        />
       )}
 
       {/* Route Timeline */}

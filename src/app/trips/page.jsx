@@ -37,7 +37,16 @@ async function TripsLoader() {
     );
   }
 
-  return <TripsDashboard initialTrips={trips} />;
+  const tripsKey = trips
+    .map(
+      (t) =>
+        `${t.id}:${t.stops?.[0]?.count ?? 0}:${(t.expenses || []).length}:${(
+          t.trip_members || []
+        ).length}`
+    )
+    .join('|');
+
+  return <TripsDashboard key={tripsKey} initialTrips={trips} />;
 }
 
 export default function TripsPage() {

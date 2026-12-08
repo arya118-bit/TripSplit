@@ -17,6 +17,7 @@ import {
   evaluateMemberEligibility,
   formatPaise,
   getAutoSelectedParticipantIds,
+  isMemberEligibleAt,
   paiseToAmountString,
   parseAmountToPaise,
   validateAndBuildExactShares,
@@ -105,6 +106,7 @@ export default function ExpenseFormModal({
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [hasManualSelection, setHasManualSelection] = useState(mode === 'edit');
 
   const incurredIso = useMemo(() => toIsoFromLocal(incurredLocal), [incurredLocal]);
 
@@ -162,17 +164,28 @@ export default function ExpenseFormModal({
   function handleDateChange(nextLocal) {
     setIncurredLocal(nextLocal);
     const nextIso = toIsoFromLocal(nextLocal);
-    // Automatically re-select eligible trip members based on joining/leaving timestamps
-    const autoEligible = getAutoSelectedParticipantIds(uniqueMembers, nextIso);
-    setSelectedIds(autoEligible);
+    if (!hasManualSelection) {
+      // Automatically select eligible trip members based on joining/leaving timestamps
+      setSelectedIds(getAutoSelectedParticipantIds(uniqueMembers, nextIso));
+      return;
+    }
+    // Preserve manual/admin selections; for non-admins, drop anyone no longer eligible
+    if (!isAdmin) {
+      const eligibleSet = new Set(
+        uniqueMembers.filter((m) => isMemberEligibleAt(m, nextIso)).map((m) => m.user_id)
+      );
+      setSelectedIds((prev) => prev.filter((id) => eligibleSet.has(id)));
+    }
   }
 
   function handleSelectAutoEligible() {
+    setHasManualSelection(false);
     setSelectedIds(getAutoSelectedParticipantIds(uniqueMembers, incurredIso));
   }
 
   function toggleParticipant(member) {
     if (!member.canSelect) return;
+    setHasManualSelection(true);
     setSelectedIds((prev) =>
       prev.includes(member.user_id)
         ? prev.filter((id) => id !== member.user_id)

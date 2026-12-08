@@ -22,6 +22,7 @@ async function TripWorkspaceLoader({ params, searchParams }) {
   }
 
   let workspaceData = null;
+  let initialAiData = null;
   let loadError = '';
   try {
     const [routeDetails, members, expensesData] = await Promise.all([
@@ -37,6 +38,54 @@ async function TripWorkspaceLoader({ params, searchParams }) {
         expenses: expensesData.expenses,
         shares: expensesData.shares,
       };
+
+      // Load persisted AI itinerary, suggestions & conversation history (safe if migration 006 is pending)
+      try {
+        const [genRes, convRes] = await Promise.all([
+          supabase
+            .from('ai_generations')
+            .select('*')
+            .eq('trip_id', tripId)
+            .eq('status', 'success')
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from('ai_conversations')
+            .select('*')
+            .eq('trip_id', tripId)
+            .order('created_at', { ascending: true }),
+        ]);
+
+        if (genRes.error && genRes.error.code === '42P01') {
+          initialAiData = {
+            generation: null,
+            suggestions: [],
+            conversations: [],
+            migrationWarning:
+              'Run supabase/migrations/006_ai_assistant_tables.sql in Supabase SQL Editor to persist AI itineraries and conversation history.',
+          };
+        } else {
+          let suggestions = [];
+          if (genRes.data?.id) {
+            const sugRes = await supabase
+              .from('ai_suggestions')
+              .select('*')
+              .eq('generation_id', genRes.data.id)
+              .order('day_number', { ascending: true })
+              .order('sort_order', { ascending: true });
+            suggestions = sugRes.data || [];
+          }
+          initialAiData = {
+            generation: genRes.data || null,
+            suggestions,
+            conversations: convRes.data || [],
+            migrationWarning: '',
+          };
+        }
+      } catch {
+        initialAiData = null;
+      }
     }
   } catch (err) {
     loadError = err?.message || '';
@@ -63,12 +112,14 @@ async function TripWorkspaceLoader({ params, searchParams }) {
 
   return (
     <TripWorkspace
+      key={workspaceData.trip.id}
       initialTrip={workspaceData.trip}
       initialStops={workspaceData.stops}
       initialLegs={workspaceData.legs}
       initialMembers={workspaceData.members}
       initialExpenses={workspaceData.expenses}
       initialShares={workspaceData.shares}
+      initialAiData={initialAiData}
       userId={user.id}
       initialTab={initialTab}
     />

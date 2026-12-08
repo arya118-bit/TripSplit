@@ -47,9 +47,20 @@ export default function TripOverviewDashboard({
   currentUserId,
   onNavigateTab,
 }) {
+  const uniqueMembers = useMemo(() => {
+    const byUser = new Map();
+    for (const m of members) {
+      const existing = byUser.get(m.user_id);
+      if (!existing || (!m.left_at && existing.left_at)) {
+        byUser.set(m.user_id, m);
+      }
+    }
+    return [...byUser.values()];
+  }, [members]);
+
   const activeMembers = useMemo(
-    () => members.filter((m) => !m.left_at),
-    [members]
+    () => uniqueMembers.filter((m) => !m.left_at),
+    [uniqueMembers]
   );
 
   const memberMap = useMemo(() => {
@@ -452,7 +463,7 @@ export default function TripOverviewDashboard({
           </div>
 
           <ul className="space-y-2.5">
-            {members.map((member) => {
+            {uniqueMembers.map((member) => {
               const name = getName(member.user_id);
               const isActive = !member.left_at;
               return (

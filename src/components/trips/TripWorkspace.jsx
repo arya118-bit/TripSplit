@@ -1,7 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRightLeft,
@@ -12,6 +13,7 @@ import {
   MapPin,
   Receipt,
   Route,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import { getCurrencySymbol } from '@/lib/route/travelModes';
@@ -21,6 +23,7 @@ import RoutePlanner from '@/components/route/RoutePlanner';
 import ExpenseTracker from '@/components/expenses/ExpenseTracker';
 import SettlementPlanPanel from '@/components/settlements/SettlementPlanPanel';
 import TripMembersPanel from '@/components/trips/TripMembersPanel';
+import AiTravelAssistant from '@/components/ai/AiTravelAssistant';
 
 function formatDateRange(start, end) {
   if (!start && !end) return 'Dates flexible';
@@ -39,9 +42,11 @@ export default function TripWorkspace({
   initialMembers,
   initialExpenses,
   initialShares,
+  initialAiData = null,
   userId,
   initialTab = 'overview',
 }) {
+  const router = useRouter();
   const [trip] = useState(initialTrip);
   const [stops, setStops] = useState(initialStops);
   const [legs, setLegs] = useState(initialLegs);
@@ -49,11 +54,40 @@ export default function TripWorkspace({
   const [expenses, setExpenses] = useState(initialExpenses);
   const [shares, setShares] = useState(initialShares);
   const [activeTab, setActiveTab] = useState(
-    ['overview', 'route', 'expenses', 'settle', 'members'].includes(initialTab)
+    ['overview', 'route', 'expenses', 'settle', 'ai', 'members'].includes(initialTab)
       ? initialTab
       : 'overview'
   );
   const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    setStops(initialStops);
+  }, [initialStops]);
+
+  useEffect(() => {
+    setLegs(initialLegs);
+  }, [initialLegs]);
+
+  useEffect(() => {
+    setMembers(initialMembers);
+  }, [initialMembers]);
+
+  useEffect(() => {
+    setExpenses(initialExpenses);
+  }, [initialExpenses]);
+
+  useEffect(() => {
+    setShares(initialShares);
+  }, [initialShares]);
+
+  function selectTab(nextTab) {
+    setActiveTab(nextTab);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', nextTab);
+      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+    }
+  }
 
   const isAdmin = useMemo(
     () =>
@@ -158,7 +192,7 @@ export default function TripWorkspace({
         <div className="mt-5 flex gap-2 overflow-x-auto border-t border-slate-100 pt-4 pb-1">
           <button
             type="button"
-            onClick={() => setActiveTab('overview')}
+            onClick={() => selectTab('overview')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               activeTab === 'overview'
                 ? 'bg-teal-600 text-white shadow-xs'
@@ -171,7 +205,7 @@ export default function TripWorkspace({
 
           <button
             type="button"
-            onClick={() => setActiveTab('route')}
+            onClick={() => selectTab('route')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               activeTab === 'route'
                 ? 'bg-teal-600 text-white shadow-xs'
@@ -184,7 +218,7 @@ export default function TripWorkspace({
 
           <button
             type="button"
-            onClick={() => setActiveTab('expenses')}
+            onClick={() => selectTab('expenses')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               activeTab === 'expenses'
                 ? 'bg-teal-600 text-white shadow-xs'
@@ -197,7 +231,7 @@ export default function TripWorkspace({
 
           <button
             type="button"
-            onClick={() => setActiveTab('settle')}
+            onClick={() => selectTab('settle')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               activeTab === 'settle'
                 ? 'bg-teal-600 text-white shadow-xs'
@@ -210,7 +244,20 @@ export default function TripWorkspace({
 
           <button
             type="button"
-            onClick={() => setActiveTab('members')}
+            onClick={() => selectTab('ai')}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+              activeTab === 'ai'
+                ? 'bg-teal-600 text-white shadow-xs'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            <Sparkles className="h-4 w-4" />
+            AI Assistant
+          </button>
+
+          <button
+            type="button"
+            onClick={() => selectTab('members')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
               activeTab === 'members'
                 ? 'bg-teal-600 text-white shadow-xs'
@@ -232,7 +279,7 @@ export default function TripWorkspace({
           expenses={expenses}
           shares={shares}
           currentUserId={userId}
-          onNavigateTab={(tab) => setActiveTab(tab)}
+          onNavigateTab={(tab) => selectTab(tab)}
         />
       )}
 
@@ -246,6 +293,7 @@ export default function TripWorkspace({
           onStopsUpdated={(nextStops, nextLegs) => {
             setStops(nextStops);
             setLegs(nextLegs);
+            router.refresh();
           }}
         />
       )}
@@ -262,6 +310,7 @@ export default function TripWorkspace({
           onExpensesUpdated={(nextExpenses, nextShares) => {
             setExpenses(nextExpenses);
             setShares(nextShares);
+            router.refresh();
           }}
         />
       )}
@@ -276,13 +325,33 @@ export default function TripWorkspace({
         />
       )}
 
+      {activeTab === 'ai' && (
+        <AiTravelAssistant
+          trip={trip}
+          stops={stops}
+          legs={legs}
+          members={members}
+          userId={userId}
+          initialAiData={initialAiData}
+          onRouteUpdated={(nextStops, nextLegs) => {
+            setStops(nextStops);
+            setLegs(nextLegs);
+            router.refresh();
+          }}
+          onViewRoute={() => selectTab('route')}
+        />
+      )}
+
       {activeTab === 'members' && (
         <TripMembersPanel
           trip={trip}
           members={members}
           currentUserId={userId}
           isAdmin={isAdmin}
-          onMembersUpdated={(nextMembers) => setMembers(nextMembers)}
+          onMembersUpdated={(nextMembers) => {
+            setMembers(nextMembers);
+            router.refresh();
+          }}
         />
       )}
     </div>

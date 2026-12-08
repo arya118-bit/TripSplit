@@ -3,6 +3,8 @@
 import { useState } from 'react';
 import { Clock, Loader2, MapPin, StickyNote, X } from 'lucide-react';
 import { computeDurationFromTimes } from '@/lib/route/routePlanner';
+import { isValidLatLng } from '@/lib/maps/routeGeometry';
+import LocationSearchInput from '@/components/maps/LocationSearchInput';
 import TravelModeSelector from './TravelModeSelector';
 
 function toDateTimeLocal(isoString) {
@@ -30,6 +32,22 @@ export default function StopFormModal({
 }) {
   const [title, setTitle] = useState(initialStop?.title || '');
   const [locationName, setLocationName] = useState(initialStop?.location_name || '');
+  const [coords, setCoords] = useState(() =>
+    isValidLatLng(initialStop?.latitude, initialStop?.longitude)
+      ? { latitude: Number(initialStop.latitude), longitude: Number(initialStop.longitude) }
+      : null
+  );
+  const [showManualCoords, setShowManualCoords] = useState(false);
+  const [manualLat, setManualLat] = useState(
+    isValidLatLng(initialStop?.latitude, initialStop?.longitude)
+      ? String(initialStop.latitude)
+      : ''
+  );
+  const [manualLon, setManualLon] = useState(
+    isValidLatLng(initialStop?.latitude, initialStop?.longitude)
+      ? String(initialStop.longitude)
+      : ''
+  );
   const [arrivalAt, setArrivalAt] = useState(toDateTimeLocal(initialStop?.arrival_at));
   const [departureAt, setDepartureAt] = useState(toDateTimeLocal(initialStop?.departure_at));
   const [durationMinutes, setDurationMinutes] = useState(
@@ -42,6 +60,33 @@ export default function StopFormModal({
   const [outgoingMode, setOutgoingMode] = useState(insertContext?.defaultOutgoingMode || 'car');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+
+  function applyCoords(nextCoords) {
+    setCoords(nextCoords);
+    if (nextCoords && isValidLatLng(nextCoords.latitude, nextCoords.longitude)) {
+      setManualLat(String(Number(nextCoords.latitude).toFixed(6)));
+      setManualLon(String(Number(nextCoords.longitude).toFixed(6)));
+    } else {
+      setManualLat('');
+      setManualLon('');
+    }
+  }
+
+  function handleTitleChange(nextTitle) {
+    const prevQuery = (locationName || title).trim().toLowerCase();
+    setTitle(nextTitle);
+    // In edit mode, if location_name mirrored the stop title and user changes the place name,
+    // clear stale coordinates so the new destination gets freshly searched/geocoded.
+    if (
+      mode === 'edit' &&
+      initialStop &&
+      (!initialStop.location_name || initialStop.location_name === initialStop.title) &&
+      prevQuery &&
+      nextTitle.trim().toLowerCase() !== initialStop.title.trim().toLowerCase()
+    ) {
+      applyCoords(null);
+    }
+  }
 
   function handleTimeChange(nextArrival, nextDeparture) {
     setArrivalAt(nextArrival);
@@ -92,12 +137,68 @@ export default function StopFormModal({
       return;
     }
 
+    if ((manualLat.trim() !== '' || manualLon.trim() !== '') && !isValidLatLng(manualLat, manualLon)) {
+      setError('Coordinates must be valid numbers: latitude (-90 to 90), longitude (-180 to 180).');
+      return;
+    }
+
     setSubmitting(true);
     try {
+      let resolvedLat = isValidLatLng(coords?.latitude, coords?.longitude)
+        ? Number(coords.latitude)
+        : null;
+      let resolvedLon = isValidLatLng(coords?.latitude, coords?.longitude)
+        ? Number(coords.longitude)
+        : null;
+
+      if (manualLat.trim() !== '' && manualLon.trim() !== '' && isValidLatLng(manualLat, manualLon)) {
+        resolvedLat = Number(manualLat);
+        resolvedLon = Number(manualLon);
+      }
+
+      const trimmedTitle = title.trim();
+      const effectiveLocationName =
+        mode === 'edit' &&
+        initialStop &&
+        initialStop.location_name === initialStop.title &&
+        locationName.trim() === initialStop.title.trim() &&
+        trimmedTitle !== initialStop.title.trim()
+          ? trimmedTitle
+          : locationName.trim() || trimmedTitle;
+
+      // Auto-geocode once on save if coordinates are not yet pinned
+      if (!isValidLatLng(resolvedLat, resolvedLon) && effectiveLocationName) {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 4500);
+          const res = await fetch('/api/geocode', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              places: [{ id: 'stop', query: effectiveLocationName }],
+            }),
+            signal: controller.signal,
+          }).finally(() => clearTimeout(timer));
+
+          if (res.ok) {
+            const data = await res.json();
+            const first = data?.results?.[0];
+            if (isValidLatLng(first?.latitude, first?.longitude)) {
+              resolvedLat = Number(first.latitude);
+              resolvedLon = Number(first.longitude);
+            }
+          }
+        } catch {
+          // Graceful fallback: save stop even if geocoding service is unavailable
+        }
+      }
+
       await onSubmit({
         stopInput: {
-          title: title.trim(),
-          location_name: locationName.trim() || title.trim(),
+          title: trimmedTitle,
+          location_name: effectiveLocationName,
+          latitude: resolvedLat,
+          longitude: resolvedLon,
           arrival_at: arrivalIso,
           departure_at: departureIso,
           duration_minutes: durationMinutes === '' ? null : Math.round(Number(durationMinutes)),
@@ -158,7 +259,7 @@ export default function StopFormModal({
                 type="text"
                 required
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => handleTitleChange(e.target.value)}
                 placeholder="e.g., Pune, Lonavala Viewpoint, Jaipur"
                 className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
               />
@@ -166,16 +267,84 @@ export default function StopFormModal({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
-              Location / Landmark <span className="text-xs font-normal text-slate-400">(optional)</span>
-            </label>
-            <input
-              type="text"
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label className="text-sm font-medium text-slate-700">
+                Search Location / City (OpenStreetMap){' '}
+                <span className="text-xs font-normal text-slate-400">(optional)</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowManualCoords((v) => !v)}
+                className="text-xs font-medium text-teal-700 hover:text-teal-800"
+              >
+                {showManualCoords ? 'Hide lat/lng' : 'Manual lat/lng'}
+              </button>
+            </div>
+            <LocationSearchInput
               value={locationName}
-              onChange={(e) => setLocationName(e.target.value)}
-              placeholder="Station, airport, hotel, or area name"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+              onChangeText={(nextLoc) => setLocationName(nextLoc)}
+              coords={coords}
+              onChangeCoords={applyCoords}
+              onSelectPlace={(place) => {
+                setLocationName(place.displayName || place.name);
+                if (!title.trim()) {
+                  setTitle(place.name);
+                }
+                applyCoords({ latitude: place.latitude, longitude: place.longitude });
+              }}
+              placeholder="Search city, station, airport, or landmark..."
             />
+
+            {showManualCoords && (
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Latitude (-90 to 90)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min={-90}
+                    max={90}
+                    value={manualLat}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManualLat(val);
+                      setCoords(
+                        isValidLatLng(val, manualLon)
+                          ? { latitude: Number(val), longitude: Number(manualLon) }
+                          : null
+                      );
+                    }}
+                    placeholder="19.0760"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-teal-500"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                    Longitude (-180 to 180)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min={-180}
+                    max={180}
+                    value={manualLon}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setManualLon(val);
+                      setCoords(
+                        isValidLatLng(manualLat, val)
+                          ? { latitude: Number(manualLat), longitude: Number(val) }
+                          : null
+                      );
+                    }}
+                    placeholder="72.8777"
+                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

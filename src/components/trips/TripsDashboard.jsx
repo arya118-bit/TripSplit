@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { KeyRound, Loader2, MapPinned, Plus } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -10,11 +10,23 @@ import TripCard from './TripCard';
 
 export default function TripsDashboard({ initialTrips }) {
   const router = useRouter();
-  const [trips, setTrips] = useState(initialTrips);
+  const [joinedTrips, setJoinedTrips] = useState([]);
   const [showCreateForm, setShowCreateForm] = useState(initialTrips.length === 0);
   const [inviteCode, setInviteCode] = useState('');
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState('');
+
+  const trips = useMemo(() => {
+    const merged = [...initialTrips];
+    const seenIds = new Set(merged.map((t) => t.id));
+    for (const jt of joinedTrips) {
+      if (!seenIds.has(jt.id)) {
+        merged.unshift(jt);
+        seenIds.add(jt.id);
+      }
+    }
+    return merged;
+  }, [initialTrips, joinedTrips]);
 
   async function handleCreateTrip(payload) {
     const supabase = createClient();
@@ -33,7 +45,7 @@ export default function TripsDashboard({ initialTrips }) {
       const supabase = createClient();
       const joinedTrip = await joinTripByInviteCode(supabase, inviteCode);
       setInviteCode('');
-      setTrips((prev) => {
+      setJoinedTrips((prev) => {
         if (prev.some((t) => t.id === joinedTrip.id)) return prev;
         return [joinedTrip, ...prev];
       });

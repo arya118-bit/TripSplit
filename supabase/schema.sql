@@ -833,7 +833,261 @@ BEGIN
 END;
 $$;
 
+-- Atomic trip creation with origin/destination stops and initial leg
+CREATE OR REPLACE FUNCTION public.create_trip_with_route(
+  p_title text,
+  p_origin text,
+  p_destination text,
+  p_start_date date DEFAULT NULL,
+  p_end_date date DEFAULT NULL,
+  p_currency text DEFAULT 'INR',
+  p_initial_mode text DEFAULT 'car',
+  p_description text DEFAULT NULL
+)
+RETURNS public.trips
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_caller uuid := auth.uid();
+  v_trip public.trips;
+  v_origin_stop_id uuid;
+  v_dest_stop_id uuid;
+BEGIN
+  IF v_caller IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  INSERT INTO public.trips (
+    title, description, origin, destination,
+    start_date, end_date, currency, created_by
+  )
+  VALUES (
+    trim(p_title),
+    nullif(trim(coalesce(p_description, '')), ''),
+    trim(p_origin),
+    trim(p_destination),
+    p_start_date,
+    p_end_date,
+    coalesce(nullif(trim(p_currency), ''), 'INR'),
+    v_caller
+  )
+  RETURNING * INTO v_trip;
+
+  INSERT INTO public.stops (trip_id, title, location_name, stop_order, created_by)
+  VALUES (v_trip.id, trim(p_origin), trim(p_origin), 0, v_caller)
+  RETURNING id INTO v_origin_stop_id;
+
+  INSERT INTO public.stops (trip_id, title, location_name, stop_order, created_by)
+  VALUES (v_trip.id, trim(p_destination), trim(p_destination), 1, v_caller)
+  RETURNING id INTO v_dest_stop_id;
+
+  INSERT INTO public.route_legs (
+    trip_id, from_stop_id, to_stop_id, transport_mode, leg_order, created_by
+  )
+  VALUES (
+    v_trip.id,
+    v_origin_stop_id,
+    v_dest_stop_id,
+    coalesce(nullif(trim(p_initial_mode), ''), 'car'),
+    0,
+    v_caller
+  );
+
+  RETURN v_trip;
+END;
+$$;
+
+-- Atomic stop insertion and consecutive route leg reconciliation
+CREATE OR REPLACE FUNCTION public.insert_stop_with_route(
+  p_trip_id uuid,
+  p_title text,
+  p_location_name text DEFAULT NULL,
+  p_arrival_at timestamptz DEFAULT NULL,
+  p_departure_at timestamptz DEFAULT NULL,
+  p_duration_minutes integer DEFAULT NULL,
+  p_notes text DEFAULT NULL,
+  p_insert_index integer DEFAULT 0,
+  p_incoming_mode text DEFAULT 'car',
+  p_outgoing_mode text DEFAULT 'car'
+)
+RETURNS public.stops
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_caller uuid := auth.uid();
+  v_count integer;
+  v_idx integer;
+  v_prev_stop_id uuid;
+  v_next_stop_id uuid;
+  v_new_stop public.stops;
+  v_leg record;
+  v_order integer := 0;
+BEGIN
+  IF v_caller IS NULL OR NOT public.is_trip_member(p_trip_id, v_caller) THEN
+    RAISE EXCEPTION 'Only active trip members can add stops';
+  END IF;
+
+  SELECT count(*) INTO v_count FROM public.stops WHERE trip_id = p_trip_id;
+  v_idx := greatest(0, least(coalesce(p_insert_index, v_count), v_count));
+
+  IF v_idx > 0 THEN
+    SELECT id INTO v_prev_stop_id
+    FROM public.stops
+    WHERE trip_id = p_trip_id
+    ORDER BY stop_order ASC, id ASC
+    OFFSET (v_idx - 1) LIMIT 1;
+  END IF;
+
+  IF v_idx < v_count THEN
+    SELECT id INTO v_next_stop_id
+    FROM public.stops
+    WHERE trip_id = p_trip_id
+    ORDER BY stop_order ASC, id ASC
+    OFFSET v_idx LIMIT 1;
+  END IF;
+
+  UPDATE public.stops
+  SET stop_order = stop_order + 1
+  WHERE trip_id = p_trip_id AND stop_order >= v_idx;
+
+  INSERT INTO public.stops (
+    trip_id, title, location_name, arrival_at, departure_at,
+    duration_minutes, notes, stop_order, created_by
+  )
+  VALUES (
+    p_trip_id,
+    trim(p_title),
+    coalesce(nullif(trim(coalesce(p_location_name, '')), ''), trim(p_title)),
+    p_arrival_at,
+    p_departure_at,
+    p_duration_minutes,
+    nullif(trim(coalesce(p_notes, '')), ''),
+    v_idx,
+    v_caller
+  )
+  RETURNING * INTO v_new_stop;
+
+  IF v_prev_stop_id IS NOT NULL AND v_next_stop_id IS NOT NULL THEN
+    DELETE FROM public.route_legs
+    WHERE trip_id = p_trip_id
+      AND from_stop_id = v_prev_stop_id
+      AND to_stop_id = v_next_stop_id;
+  END IF;
+
+  IF v_prev_stop_id IS NOT NULL THEN
+    INSERT INTO public.route_legs (
+      trip_id, from_stop_id, to_stop_id, transport_mode, leg_order, created_by
+    )
+    VALUES (
+      p_trip_id, v_prev_stop_id, v_new_stop.id,
+      coalesce(nullif(trim(p_incoming_mode), ''), 'car'), 0, v_caller
+    );
+  END IF;
+
+  IF v_next_stop_id IS NOT NULL THEN
+    INSERT INTO public.route_legs (
+      trip_id, from_stop_id, to_stop_id, transport_mode, leg_order, created_by
+    )
+    VALUES (
+      p_trip_id, v_new_stop.id, v_next_stop_id,
+      coalesce(nullif(trim(p_outgoing_mode), ''), 'car'), 0, v_caller
+    );
+  END IF;
+
+  FOR v_leg IN
+    SELECT rl.id
+    FROM public.route_legs rl
+    JOIN public.stops s ON s.id = rl.from_stop_id AND s.trip_id = p_trip_id
+    WHERE rl.trip_id = p_trip_id
+    ORDER BY s.stop_order ASC, s.id ASC
+  LOOP
+    UPDATE public.route_legs SET leg_order = v_order WHERE id = v_leg.id;
+    v_order := v_order + 1;
+  END LOOP;
+
+  RETURN v_new_stop;
+END;
+$$;
+
+-- Atomic stop delete/reorder and route leg reconciliation
+CREATE OR REPLACE FUNCTION public.apply_trip_route_plan(
+  p_trip_id uuid,
+  p_delete_stop_id uuid DEFAULT NULL,
+  p_stop_orders jsonb DEFAULT '[]'::jsonb,
+  p_delete_leg_ids uuid[] DEFAULT '{}'::uuid[],
+  p_update_legs jsonb DEFAULT '[]'::jsonb,
+  p_insert_legs jsonb DEFAULT '[]'::jsonb
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_caller uuid := auth.uid();
+  v_item jsonb;
+BEGIN
+  IF v_caller IS NULL OR NOT public.is_trip_member(p_trip_id, v_caller) THEN
+    RAISE EXCEPTION 'Only active trip members can update routes';
+  END IF;
+
+  IF p_delete_stop_id IS NOT NULL THEN
+    DELETE FROM public.stops
+    WHERE id = p_delete_stop_id AND trip_id = p_trip_id;
+  END IF;
+
+  IF jsonb_typeof(p_stop_orders) = 'array' THEN
+    FOR v_item IN SELECT * FROM jsonb_array_elements(p_stop_orders)
+    LOOP
+      UPDATE public.stops
+      SET stop_order = (v_item->>'stop_order')::integer
+      WHERE id = (v_item->>'id')::uuid AND trip_id = p_trip_id;
+    END LOOP;
+  END IF;
+
+  IF coalesce(cardinality(p_delete_leg_ids), 0) > 0 THEN
+    DELETE FROM public.route_legs
+    WHERE trip_id = p_trip_id AND id = ANY(p_delete_leg_ids);
+  END IF;
+
+  IF jsonb_typeof(p_update_legs) = 'array' THEN
+    FOR v_item IN SELECT * FROM jsonb_array_elements(p_update_legs)
+    LOOP
+      UPDATE public.route_legs
+      SET leg_order = (v_item->>'leg_order')::integer
+      WHERE id = (v_item->>'id')::uuid AND trip_id = p_trip_id;
+    END LOOP;
+  END IF;
+
+  IF jsonb_typeof(p_insert_legs) = 'array' AND jsonb_array_length(p_insert_legs) > 0 THEN
+    INSERT INTO public.route_legs (
+      trip_id, from_stop_id, to_stop_id, transport_mode, leg_order, created_by
+    )
+    SELECT
+      p_trip_id,
+      (leg->>'from_stop_id')::uuid,
+      (leg->>'to_stop_id')::uuid,
+      coalesce(nullif(trim(leg->>'transport_mode'), ''), 'car'),
+      (leg->>'leg_order')::integer,
+      v_caller
+    FROM jsonb_array_elements(p_insert_legs) AS leg;
+  END IF;
+END;
+$$;
+
 -- Restrict RPC execution to authenticated users
+REVOKE ALL ON FUNCTION public.create_trip_with_route(text, text, text, date, date, text, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.create_trip_with_route(text, text, text, date, date, text, text, text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.insert_stop_with_route(uuid, text, text, timestamptz, timestamptz, integer, text, integer, text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.insert_stop_with_route(uuid, text, text, timestamptz, timestamptz, integer, text, integer, text, text) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.apply_trip_route_plan(uuid, uuid, jsonb, uuid[], jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.apply_trip_route_plan(uuid, uuid, jsonb, uuid[], jsonb, jsonb) TO authenticated;
 REVOKE ALL ON FUNCTION public.join_trip_by_code(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.join_trip_by_code(text) TO authenticated;
 
@@ -1069,3 +1323,188 @@ CREATE POLICY expense_shares_delete_admin_or_creator ON public.expense_shares
       WHERE e.id = expense_id AND e.created_by = auth.uid()
     )
   );
+
+
+-- =============================================================================
+-- 9. AI Travel Assistant Tables, Indexes, Triggers, Grants & RLS
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS public.ai_provider_configs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  provider_id text NOT NULL CHECK (
+    provider_id IN ('openai', 'anthropic', 'gemini')
+  ),
+  preferred_model text,
+  has_user_key boolean NOT NULL DEFAULT false,
+  key_last4 text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT uq_ai_provider_configs_user_provider UNIQUE (user_id, provider_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_generations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id uuid NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  provider_id text NOT NULL CHECK (
+    provider_id IN ('openai', 'anthropic', 'gemini')
+  ),
+  model text NOT NULL,
+  generation_type text NOT NULL DEFAULT 'initial' CHECK (
+    generation_type IN ('initial', 'refinement')
+  ),
+  preferences jsonb NOT NULL DEFAULT '{}'::jsonb,
+  trip_summary text,
+  itinerary_json jsonb,
+  status text NOT NULL DEFAULT 'success' CHECK (status IN ('success', 'error')),
+  error_code text,
+  error_message text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_suggestions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id uuid NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  generation_id uuid NOT NULL REFERENCES public.ai_generations(id) ON DELETE CASCADE,
+  day_number integer NOT NULL CHECK (day_number >= 1),
+  day_date text,
+  sort_order integer NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+  name text NOT NULL CHECK (char_length(trim(name)) > 0),
+  location text,
+  latitude double precision CHECK (latitude IS NULL OR (latitude >= -90 AND latitude <= 90)),
+  longitude double precision CHECK (longitude IS NULL OR (longitude >= -180 AND longitude <= 180)),
+  coord_source text NOT NULL DEFAULT 'none' CHECK (
+    coord_source IN ('nominatim', 'stop_db', 'none')
+  ),
+  description text,
+  suggested_duration text,
+  duration_minutes integer CHECK (duration_minutes IS NULL OR duration_minutes >= 0),
+  category text,
+  estimated_cost numeric,
+  status text NOT NULL DEFAULT 'pending' CHECK (
+    status IN ('pending', 'accepted', 'rejected', 'imported')
+  ),
+  imported_stop_id uuid REFERENCES public.stops(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_conversations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  trip_id uuid NOT NULL REFERENCES public.trips(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  generation_id uuid REFERENCES public.ai_generations(id) ON DELETE SET NULL,
+  role text NOT NULL CHECK (role IN ('user', 'assistant')),
+  provider_id text,
+  model text,
+  message text NOT NULL CHECK (char_length(trim(message)) > 0),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_provider_configs_user ON public.ai_provider_configs (user_id);
+CREATE INDEX IF NOT EXISTS idx_ai_generations_trip_created ON public.ai_generations (trip_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_generations_user_created ON public.ai_generations (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_suggestions_trip_gen ON public.ai_suggestions (trip_id, generation_id, day_number, sort_order);
+CREATE INDEX IF NOT EXISTS idx_ai_conversations_trip_created ON public.ai_conversations (trip_id, created_at ASC);
+
+DROP TRIGGER IF EXISTS trg_ai_provider_configs_updated_at ON public.ai_provider_configs;
+CREATE TRIGGER trg_ai_provider_configs_updated_at
+  BEFORE UPDATE ON public.ai_provider_configs
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_ai_suggestions_updated_at ON public.ai_suggestions;
+CREATE TRIGGER trg_ai_suggestions_updated_at
+  BEFORE UPDATE ON public.ai_suggestions
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.ai_provider_configs,
+  public.ai_generations,
+  public.ai_suggestions,
+  public.ai_conversations
+TO authenticated;
+
+GRANT ALL ON TABLE
+  public.ai_provider_configs,
+  public.ai_generations,
+  public.ai_suggestions,
+  public.ai_conversations
+TO service_role;
+
+ALTER TABLE public.ai_provider_configs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_generations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_suggestions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_conversations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS ai_provider_configs_select_self ON public.ai_provider_configs;
+CREATE POLICY ai_provider_configs_select_self ON public.ai_provider_configs
+  FOR SELECT TO authenticated
+  USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_provider_configs_insert_self ON public.ai_provider_configs;
+CREATE POLICY ai_provider_configs_insert_self ON public.ai_provider_configs
+  FOR INSERT TO authenticated
+  WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_provider_configs_update_self ON public.ai_provider_configs;
+CREATE POLICY ai_provider_configs_update_self ON public.ai_provider_configs
+  FOR UPDATE TO authenticated
+  USING (user_id = auth.uid())
+  WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_provider_configs_delete_self ON public.ai_provider_configs;
+CREATE POLICY ai_provider_configs_delete_self ON public.ai_provider_configs
+  FOR DELETE TO authenticated
+  USING (user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_generations_select_member ON public.ai_generations;
+CREATE POLICY ai_generations_select_member ON public.ai_generations
+  FOR SELECT TO authenticated
+  USING (public.is_trip_member(trip_id));
+
+DROP POLICY IF EXISTS ai_generations_insert_member ON public.ai_generations;
+CREATE POLICY ai_generations_insert_member ON public.ai_generations
+  FOR INSERT TO authenticated
+  WITH CHECK (public.is_trip_member(trip_id) AND user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_generations_delete_admin_or_creator ON public.ai_generations;
+CREATE POLICY ai_generations_delete_admin_or_creator ON public.ai_generations
+  FOR DELETE TO authenticated
+  USING (public.is_trip_admin(trip_id) OR user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_suggestions_select_member ON public.ai_suggestions;
+CREATE POLICY ai_suggestions_select_member ON public.ai_suggestions
+  FOR SELECT TO authenticated
+  USING (public.is_trip_member(trip_id));
+
+DROP POLICY IF EXISTS ai_suggestions_insert_member ON public.ai_suggestions;
+CREATE POLICY ai_suggestions_insert_member ON public.ai_suggestions
+  FOR INSERT TO authenticated
+  WITH CHECK (public.is_trip_member(trip_id));
+
+DROP POLICY IF EXISTS ai_suggestions_update_member ON public.ai_suggestions;
+CREATE POLICY ai_suggestions_update_member ON public.ai_suggestions
+  FOR UPDATE TO authenticated
+  USING (public.is_trip_member(trip_id))
+  WITH CHECK (public.is_trip_member(trip_id));
+
+DROP POLICY IF EXISTS ai_suggestions_delete_member ON public.ai_suggestions;
+CREATE POLICY ai_suggestions_delete_member ON public.ai_suggestions
+  FOR DELETE TO authenticated
+  USING (public.is_trip_member(trip_id));
+
+DROP POLICY IF EXISTS ai_conversations_select_member ON public.ai_conversations;
+CREATE POLICY ai_conversations_select_member ON public.ai_conversations
+  FOR SELECT TO authenticated
+  USING (public.is_trip_member(trip_id));
+
+DROP POLICY IF EXISTS ai_conversations_insert_member ON public.ai_conversations;
+CREATE POLICY ai_conversations_insert_member ON public.ai_conversations
+  FOR INSERT TO authenticated
+  WITH CHECK (public.is_trip_member(trip_id) AND user_id = auth.uid());
+
+DROP POLICY IF EXISTS ai_conversations_delete_admin_or_creator ON public.ai_conversations;
+CREATE POLICY ai_conversations_delete_admin_or_creator ON public.ai_conversations
+  FOR DELETE TO authenticated
+  USING (public.is_trip_admin(trip_id) OR user_id = auth.uid());
