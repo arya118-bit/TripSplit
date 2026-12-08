@@ -214,6 +214,17 @@ export function summarizeExpensesByDestination({
   const legTripPaise = nonEmptyLegGroups.reduce((sum, g) => sum + g.totalPaise, 0);
   const unassignedTripPaise = unassignedGroup.totalPaise;
 
+  const mostExpensiveDestination =
+    [...nonEmptyStopGroups]
+      .filter((g) => g.totalPaise > 0)
+      .sort((a, b) => b.totalPaise - a.totalPaise || (a.stopOrder ?? 0) - (b.stopOrder ?? 0))[0] ||
+    null;
+
+  const mostExpensiveGroup =
+    [...groups]
+      .filter((g) => g.totalPaise > 0)
+      .sort((a, b) => b.totalPaise - a.totalPaise || a.title.localeCompare(b.title))[0] || null;
+
   return {
     groups,
     destinationSummaryGroups,
@@ -224,5 +235,7 @@ export function summarizeExpensesByDestination({
     stopTripPaise,
     legTripPaise,
     unassignedTripPaise,
+    mostExpensiveDestination,
+    mostExpensiveGroup,
   };
 }

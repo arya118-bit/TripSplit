@@ -181,6 +181,7 @@ export default function AuthForm({
       <div className="mb-6 grid grid-cols-2 rounded-lg bg-[#F0ECE1] p-1">
         <button
           type="button"
+          suppressHydrationWarning
           onClick={() => {
             setMode('signin');
             setError('');
@@ -197,6 +198,7 @@ export default function AuthForm({
         </button>
         <button
           type="button"
+          suppressHydrationWarning
           onClick={() => {
             setMode('signup');
             setError('');
@@ -245,6 +247,8 @@ export default function AuthForm({
               <User className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#5A635E]" />
               <input
                 type="text"
+                autoComplete="name"
+                suppressHydrationWarning
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -263,6 +267,8 @@ export default function AuthForm({
             <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#5A635E]" />
             <input
               type="email"
+              autoComplete="email"
+              suppressHydrationWarning
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -280,6 +286,8 @@ export default function AuthForm({
             <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#5A635E]" />
             <input
               type="password"
+              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              suppressHydrationWarning
               required
               minLength={6}
               value={password}
@@ -292,6 +300,7 @@ export default function AuthForm({
 
         <button
           type="submit"
+          suppressHydrationWarning
           disabled={loading}
           className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#173D32] px-4 py-2.5 text-sm font-semibold text-[#F7F4EC] transition hover:bg-[#102B23] disabled:cursor-not-allowed disabled:opacity-60"
         >

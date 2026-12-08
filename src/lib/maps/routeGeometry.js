@@ -176,7 +176,9 @@ export function formatDistanceMeters(meters) {
   const value = Math.max(0, Number(meters));
   if (value < 1000) return `${Math.round(value)} m`;
   const km = value / 1000;
-  return `${km >= 100 ? Math.round(km) : km.toFixed(1)} km`;
+  if (km >= 100) return `${Math.round(km)} km`;
+  const roundedTenths = Math.round(value / 100) / 10;
+  return `${roundedTenths.toFixed(1)} km`;
 }
 
 /**

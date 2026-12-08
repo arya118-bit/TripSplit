@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Calendar, Compass, KeyRound, Loader2, MapPinned, Plus, Route } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -14,14 +15,17 @@ import { formatPaise } from '@/lib/expenses/expenseCalculations';
 import CreateTripForm from './CreateTripForm';
 import TripCard from './TripCard';
 
-export default function TripsDashboard({ initialTrips }) {
+export default function TripsDashboard({ initialTrips, initialJoinCode = '' }) {
   const router = useRouter();
   const isClient = useIsClient();
   const toast = useToast();
 
+  const normalizedInitialCode = String(initialJoinCode || '').trim().toUpperCase();
   const [joinedTrips, setJoinedTrips] = useState([]);
-  const [showCreateForm, setShowCreateForm] = useState(initialTrips.length === 0);
-  const [inviteCode, setInviteCode] = useState('');
+  const [showCreateForm, setShowCreateForm] = useState(
+    initialTrips.length === 0 && !normalizedInitialCode
+  );
+  const [inviteCode, setInviteCode] = useState(normalizedInitialCode);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState('');
 
@@ -151,6 +155,13 @@ export default function TripsDashboard({ initialTrips }) {
                   <Plus className="h-4 w-4" />
                   {showCreateForm ? 'Close Trip Builder' : 'Create New Trip'}
                 </button>
+                <Link
+                  href="/demo"
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-3 text-sm font-medium text-white transition hover:bg-white/20"
+                >
+                  <Compass className="h-4 w-4 text-[#EBA77E]" />
+                  Explore Sample Demo
+                </Link>
               </div>
             </div>
 
@@ -231,6 +242,8 @@ export default function TripsDashboard({ initialTrips }) {
               <input
                 id="quick-join-code"
                 type="text"
+                autoComplete="off"
+                suppressHydrationWarning
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
                 placeholder="Enter invite code, e.g., K7M9P2QA"
@@ -240,6 +253,7 @@ export default function TripsDashboard({ initialTrips }) {
           </div>
           <button
             type="submit"
+            suppressHydrationWarning
             disabled={joining || !inviteCode.trim()}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#173D32]/20 bg-[#F7F4EC] px-4 py-2.5 text-sm font-semibold text-[#173D32] transition hover:bg-[#D5E4D4]/60 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -247,6 +261,13 @@ export default function TripsDashboard({ initialTrips }) {
             Join with Code
           </button>
         </form>
+
+        {normalizedInitialCode && inviteCode === normalizedInitialCode && !joinError && (
+          <div className="mt-3 rounded-xl border border-[#B9D1B8] bg-[#EEF6EE] px-3.5 py-2 text-xs text-[#173D32]">
+            Invitation code <strong className="font-mono">{normalizedInitialCode}</strong> loaded
+            from your invite link. Click <strong>Join with Code</strong> to enter the trip.
+          </div>
+        )}
 
         {joinError && (
           <div className="mt-3 rounded-xl border border-[#B43F2B]/25 bg-[#FFF7F5] px-3.5 py-2 text-xs text-[#8F2D1D]">

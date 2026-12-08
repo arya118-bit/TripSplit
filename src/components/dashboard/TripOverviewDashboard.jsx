@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   ArrowRightLeft,
+  Award,
   BarChart2,
   CheckCircle2,
   Clock,
@@ -13,6 +14,7 @@ import {
   Receipt,
   Route,
   Shield,
+  Sparkles,
   Users,
 } from 'lucide-react';
 import {
@@ -24,6 +26,7 @@ import {
   formatRouteLegLabel,
   summarizeExpensesByDestination,
 } from '@/lib/expenses/destinationSummary';
+import { getTripCompletionState } from '@/lib/expenses/tripWrapped';
 import { formatDuration } from '@/lib/route/routePlanner';
 import { groupSubLocationsByParentAndDay } from '@/lib/route/subLocations';
 import { getTravelModeMeta } from '@/lib/route/travelModes';
@@ -32,6 +35,7 @@ import { useIsClient } from '@/hooks/useIsClient';
 import { TravelModeIcon } from '@/components/route/TravelModeSelector';
 import { buildTripFairnessReport } from '@/lib/settlements/explainableFairness';
 import MemberBalanceExplanationModal from '@/components/settlements/MemberBalanceExplanationModal';
+import SmartBudgetPulseCard from './SmartBudgetPulseCard';
 
 export default function TripOverviewDashboard({
   trip,
@@ -42,7 +46,10 @@ export default function TripOverviewDashboard({
   expenses = [],
   shares = [],
   currentUserId,
+  isAdmin = false,
+  onOpenBudgetModal = null,
   onNavigateTab,
+  onFilterExpensesByLocation = null,
 }) {
   const isClient = useIsClient();
   const [explainedUserId, setExplainedUserId] = useState(null);
@@ -150,6 +157,11 @@ export default function TripOverviewDashboard({
       ? Math.round(expenseSummary.totalTripPaise / activeMembers.length)
       : 0;
 
+  const completion = useMemo(
+    () => getTripCompletionState(trip, isClient ? new Date() : null),
+    [trip, isClient]
+  );
+
   const recentExpenses = expenses.slice(0, 5);
   const getName = (uid) => memberMap.get(uid)?.displayName || 'Member';
   const selectedBreakdown =
@@ -159,6 +171,37 @@ export default function TripOverviewDashboard({
 
   return (
     <div className="space-y-6">
+      {/* Trip Wrapped Banner (featured when trip is completed) */}
+      {completion.isCompleted && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-[#173D32] bg-[#173D32] px-5 py-4 text-white shadow-[0_6px_18px_rgba(23,61,50,0.1)] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[#EBA77E]">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-[#EBA77E]">
+                Trip Completed · Recap Ready
+              </p>
+              <p className="font-editorial text-xl text-white">
+                Your Trip Wrapped is ready to view &amp; share
+              </p>
+              <p className="text-xs text-[#D5E4D4]">
+                See total spend, top destination, individual contributions, day-wise highlights,
+                and export a shareable PNG card.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('wrapped')}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#EBA77E] px-4 py-2.5 text-xs font-bold text-[#173D32] transition hover:bg-[#E49668]"
+          >
+            <Award className="h-3.5 w-3.5" />
+            Open Trip Wrapped
+          </button>
+        </section>
+      )}
+
       {/* Compact Operational Highlights Strip */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-[#E4DED0] bg-white p-4 shadow-[0_2px_10px_rgba(23,61,50,0.03)]">
@@ -210,6 +253,17 @@ export default function TripOverviewDashboard({
           </p>
         </div>
       </section>
+
+      {/* Compact Smart Budget Pulse */}
+      <SmartBudgetPulseCard
+        budgetPaise={trip.budget_paise}
+        expenses={expenses}
+        currency={trip.currency}
+        isAdmin={isAdmin}
+        onEditBudget={onOpenBudgetModal}
+        onOpenInsights={() => onNavigateTab('insights')}
+        variant="compact"
+      />
 
       {/* Route Timeline Preview & Individual Balances */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
@@ -495,32 +549,61 @@ export default function TripOverviewDashboard({
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {destinationSummary.destinationSummaryGroups.slice(0, 6).map((group) => (
-              <div
-                key={group.key}
-                className="rounded-xl border border-[#E4DED0] bg-[#FCFBF7] p-3.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-[#252B28]">{group.title}</p>
-                    <p className="text-[11px] text-[#5A635E]">
-                      {group.expenseCount} {group.expenseCount === 1 ? 'expense' : 'expenses'}
-                    </p>
+            {destinationSummary.destinationSummaryGroups.slice(0, 6).map((group) => {
+              const isMostExpensive =
+                destinationSummary.mostExpensiveDestination?.key === group.key;
+              const TagEl = onFilterExpensesByLocation && group.expenseCount > 0 ? 'button' : 'div';
+              return (
+                <TagEl
+                  key={group.key}
+                  {...(TagEl === 'button'
+                    ? {
+                        type: 'button',
+                        onClick: () => onFilterExpensesByLocation(group.key),
+                      }
+                    : {})}
+                  className={`rounded-xl border p-3.5 text-left transition ${
+                    isMostExpensive
+                      ? 'border-[#EBA77E] bg-[#FDF1EA]/55'
+                      : 'border-[#E4DED0] bg-[#FCFBF7]'
+                  } ${
+                    TagEl === 'button' ? 'cursor-pointer hover:border-[#173D32]/50 hover:bg-white' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-semibold text-[#252B28]">
+                          {group.title}
+                        </p>
+                        {isMostExpensive && (
+                          <span className="rounded bg-[#F9E1D3] px-1.5 py-0.5 text-[10px] font-semibold text-[#8F431F]">
+                            Highest
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#5A635E]">
+                        {group.expenseCount} {group.expenseCount === 1 ? 'expense' : 'expenses'}
+                        {TagEl === 'button' ? ' · Click to filter' : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-sm font-bold text-[#173D32] tabular-nums">
+                      {group.formattedTotal}
+                    </span>
                   </div>
-                  <span className="shrink-0 text-sm font-bold text-[#173D32] tabular-nums">
-                    {group.formattedTotal}
-                  </span>
-                </div>
-                <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFECE3]">
-                  <div
-                    className="h-full rounded-full bg-[#173D32]"
-                    style={{
-                      width: `${group.totalPaise > 0 ? Math.max(group.percentageOfTrip, 3) : 0}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
+                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFECE3]">
+                    <div
+                      className={`h-full rounded-full ${
+                        isMostExpensive ? 'bg-[#C76C41]' : 'bg-[#173D32]'
+                      }`}
+                      style={{
+                        width: `${group.totalPaise > 0 ? Math.max(group.percentageOfTrip, 3) : 0}%`,
+                      }}
+                    />
+                  </div>
+                </TagEl>
+              );
+            })}
           </div>
         </section>
       )}

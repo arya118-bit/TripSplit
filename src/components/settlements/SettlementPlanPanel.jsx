@@ -7,6 +7,8 @@ import {
   Ban,
   Calculator,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Info,
   Receipt,
   Scale,
@@ -53,6 +55,19 @@ export default function SettlementPlanPanel({
   currentUserId,
 }) {
   const [explainedUserId, setExplainedUserId] = useState(null);
+  const [expandedWhyIds, setExpandedWhyIds] = useState(() => new Set());
+
+  function toggleWhyExpanded(userId) {
+    setExpandedWhyIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(userId)) {
+        next.delete(userId);
+      } else {
+        next.add(userId);
+      }
+      return next;
+    });
+  }
 
   const memberNameMap = useMemo(() => {
     const map = new Map();
@@ -341,11 +356,11 @@ export default function SettlementPlanPanel({
           <div>
             <h2 className="font-editorial flex items-center gap-2 text-2xl text-[#252B28]">
               <Calculator className="h-5 w-5 text-[#173D32]" />
-              Explainable Expense Fairness
+              Fairness Ledger
             </h2>
             <p className="mt-0.5 text-xs text-[#5A635E]">
-              Click any member&apos;s balance to inspect every expense paid, consumed share, and
-              excluded expense.
+              Transparent deterministic math showing what each member paid, consumed, included,
+              and excluded. Expand &ldquo;Why is this my balance?&rdquo; on any card.
             </p>
           </div>
         </div>
@@ -499,15 +514,203 @@ export default function SettlementPlanPanel({
                   </div>
                 </div>
 
-                <div className="mt-3 flex items-center justify-end border-t border-[#E4DED0]/70 pt-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setExplainedUserId(entry.user_id)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#173D32] hover:underline"
-                  >
-                    <Calculator className="h-3.5 w-3.5" />
-                    How was this balance calculated? →
-                  </button>
+                {/* Expandable inline "Why is this my balance?" section */}
+                <div className="mt-3 border-t border-[#E4DED0]/70 pt-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleWhyExpanded(entry.user_id)}
+                      aria-expanded={expandedWhyIds.has(entry.user_id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#DFD8C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#173D32] transition hover:bg-[#F7F4EC]"
+                    >
+                      <Calculator className="h-3.5 w-3.5" />
+                      <span>Why is this my balance?</span>
+                      {expandedWhyIds.has(entry.user_id) ? (
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setExplainedUserId(entry.user_id)}
+                      className="text-xs font-medium text-[#5A635E] transition hover:text-[#173D32] hover:underline"
+                    >
+                      Open full modal →
+                    </button>
+                  </div>
+
+                  {expandedWhyIds.has(entry.user_id) && (
+                    <div className="mt-3 space-y-3 rounded-xl border border-[#E4DED0] bg-white p-3.5 text-xs">
+                      {/* Step-by-step deterministic formula */}
+                      <div className="rounded-lg border border-[#EFECE3] bg-[#FCFBF7] px-3 py-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5A635E]">
+                          Exact Calculation Formula
+                        </p>
+                        <p className="mt-1 font-mono text-[11px] font-semibold text-[#252B28] tabular-nums">
+                          {formatPaise(entry.paidPaise, trip.currency)} (paid) &minus;{' '}
+                          {formatPaise(entry.consumedPaise, trip.currency)} (share) ={' '}
+                          <span
+                            className={
+                              entry.netPaise > 0
+                                ? 'text-[#173D32]'
+                                : entry.netPaise < 0
+                                ? 'text-[#8F431F]'
+                                : 'text-[#5A635E]'
+                            }
+                          >
+                            {entry.netPaise > 0 ? '+' : ''}
+                            {formatPaise(entry.netPaise, trip.currency)}
+                          </span>
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#5A635E]">
+                          {entry.netPaise > 0
+                            ? `${name} paid ${formatPaise(
+                                entry.netPaise,
+                                trip.currency
+                              )} more than their fair share and should receive this total via the settlement plan.`
+                            : entry.netPaise < 0
+                            ? `${name} consumed ${formatPaise(
+                                Math.abs(entry.netPaise),
+                                trip.currency
+                              )} more than they paid up front and owes this total to settle up.`
+                            : `${name}'s payments match their consumed share to the exact paisa.`}
+                        </p>
+                      </div>
+
+                      {/* Settlement Transfers for this member */}
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5A635E]">
+                          Settlement Amount
+                        </p>
+                        {entry.incomingTransfers.length === 0 &&
+                        entry.outgoingTransfers.length === 0 ? (
+                          <p className="mt-1 text-[11px] text-[#173D32]">
+                            {formatPaise(0, trip.currency)} — Already settled.
+                          </p>
+                        ) : (
+                          <ul className="mt-1 space-y-1">
+                            {entry.incomingTransfers.map((t, i) => (
+                              <li
+                                key={`in-${t.fromUserId}-${i}`}
+                                className="flex items-center justify-between rounded-md bg-[#EEF6EE] px-2.5 py-1 text-[11px] text-[#173D32]"
+                              >
+                                <span>Receive from {getName(t.fromUserId)}</span>
+                                <span className="font-bold tabular-nums">
+                                  +{formatPaise(t.amountPaise, trip.currency)}
+                                </span>
+                              </li>
+                            ))}
+                            {entry.outgoingTransfers.map((t, i) => (
+                              <li
+                                key={`out-${t.toUserId}-${i}`}
+                                className="flex items-center justify-between rounded-md bg-[#FDF1EA] px-2.5 py-1 text-[11px] text-[#8F431F]"
+                              >
+                                <span>Pay to {getName(t.toUserId)}</span>
+                                <span className="font-bold tabular-nums">
+                                  -{formatPaise(t.amountPaise, trip.currency)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      {/* Expenses Paid Upfront */}
+                      {entry.paidExpenses.length > 0 && (
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5A635E]">
+                            Expenses Paid ({entry.paidExpenses.length})
+                          </p>
+                          <ul className="mt-1 space-y-1">
+                            {entry.paidExpenses.map((item) => (
+                              <li
+                                key={`paid-${item.expense.id}`}
+                                className="flex items-center justify-between gap-2 text-[11px] text-[#252B28]"
+                              >
+                                <span className="truncate">
+                                  {item.expense.title}
+                                  {!item.isAlsoConsumer && (
+                                    <span className="ml-1 text-[10px] text-[#5A635E]">
+                                      (paid for others)
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="shrink-0 font-semibold text-[#173D32] tabular-nums">
+                                  +{formatPaise(item.amountPaise, trip.currency)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {/* All Included Shares */}
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5A635E]">
+                          Included in Share ({entry.includedExpenses.length})
+                        </p>
+                        {entry.includedExpenses.length === 0 ? (
+                          <p className="mt-1 text-[11px] text-[#7A837E]">None.</p>
+                        ) : (
+                          <ul className="mt-1 space-y-1">
+                            {entry.includedExpenses.map((item) => (
+                              <li
+                                key={`inc-${item.expense.id}`}
+                                className="flex items-center justify-between gap-2 text-[11px] text-[#252B28]"
+                              >
+                                <span className="truncate">
+                                  {item.expense.title}{' '}
+                                  <span className="text-[10px] text-[#7A837E]">
+                                    ({item.expense.split_type === 'exact' ? 'exact' : 'equal'} ·{' '}
+                                    {item.participantCount}p
+                                    {item.isAdminOverride ? ' · admin override' : ''})
+                                  </span>
+                                </span>
+                                <span className="shrink-0 font-semibold text-[#8F431F] tabular-nums">
+                                  &minus;{formatPaise(item.sharePaise, trip.currency)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      {/* All Excluded Expenses with Reasons */}
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#5A635E]">
+                          Excluded from Share ({entry.excludedExpenses.length})
+                        </p>
+                        {entry.excludedExpenses.length === 0 ? (
+                          <p className="mt-1 text-[11px] text-[#7A837E]">
+                            Included in every recorded trip expense.
+                          </p>
+                        ) : (
+                          <ul className="mt-1 space-y-1">
+                            {entry.excludedExpenses.map((item) => (
+                              <li
+                                key={`exc-${item.expense.id}`}
+                                className="flex items-start justify-between gap-2 text-[11px] text-[#5A635E]"
+                              >
+                                <span className="min-w-0">
+                                  <span className="font-medium text-[#252B28]">
+                                    {item.expense.title}
+                                  </span>{' '}
+                                  <span className="text-[10px] text-[#8F431F]">
+                                    — {item.reasonLabel}
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-[10px] font-medium text-[#7A837E] tabular-nums">
+                                  {formatPaise(0, trip.currency)}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </article>
             );

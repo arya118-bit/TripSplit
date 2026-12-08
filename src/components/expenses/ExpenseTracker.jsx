@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
   Info,
@@ -25,6 +25,7 @@ import {
   formatPaise,
   summarizeTripExpenses,
 } from '@/lib/expenses/expenseCalculations';
+import { detectCrossedBudgetThreshold } from '@/lib/expenses/budgetPulse';
 import { CATEGORY_COLORS } from '@/lib/expenses/expenseCharts';
 import {
   formatRouteLegLabel,
@@ -35,6 +36,7 @@ import { TravelModeIcon } from '@/components/route/TravelModeSelector';
 import { buildTripFairnessReport } from '@/lib/settlements/explainableFairness';
 import { useToast } from '@/components/ui/ToastProvider';
 import MemberBalanceExplanationModal from '@/components/settlements/MemberBalanceExplanationModal';
+import SmartBudgetPulseCard from '@/components/dashboard/SmartBudgetPulseCard';
 import ExpenseCard from './ExpenseCard';
 import ExpenseFormModal from './ExpenseFormModal';
 
@@ -48,10 +50,18 @@ export default function ExpenseTracker({
   currentUserId,
   isAdmin = false,
   onExpensesUpdated,
+  initialLocationFilter = 'all',
+  onLocationFilterConsumed = null,
+  onOpenBudgetModal = null,
+  onOpenInsights = null,
+  customHandlers = null,
 }) {
   const toast = useToast();
   const [filterCategory, setFilterCategory] = useState('all');
-  const [filterLocation, setFilterLocation] = useState('all');
+  const [filterLocation, setFilterLocation] = useState(initialLocationFilter || 'all');
+  const [prevInitialLocationFilter, setPrevInitialLocationFilter] = useState(
+    initialLocationFilter || 'all'
+  );
   const [filterParticipant, setFilterParticipant] = useState('all');
   const [filterFromDate, setFilterFromDate] = useState('');
   const [filterToDate, setFilterToDate] = useState('');
@@ -61,6 +71,21 @@ export default function ExpenseTracker({
   const [explainedUserId, setExplainedUserId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  const normalizedIncomingFilter = initialLocationFilter || 'all';
+  if (normalizedIncomingFilter !== prevInitialLocationFilter) {
+    setPrevInitialLocationFilter(normalizedIncomingFilter);
+    if (normalizedIncomingFilter !== 'all') {
+      setFilterLocation(normalizedIncomingFilter);
+      setViewMode('grouped');
+    }
+  }
+
+  useEffect(() => {
+    if (normalizedIncomingFilter !== 'all' && onLocationFilterConsumed) {
+      onLocationFilterConsumed();
+    }
+  }, [normalizedIncomingFilter, onLocationFilterConsumed]);
 
   const orderedStops = useMemo(
     () => [...stops].sort((a, b) => (a.stop_order ?? 0) - (b.stop_order ?? 0)),
@@ -220,15 +245,51 @@ export default function ExpenseTracker({
     onExpensesUpdated(fresh.expenses, fresh.shares);
   }
 
+  function notifyBudgetThresholdIfCrossed(previousSpentPaise, nextSpentPaise) {
+    const crossed = detectCrossedBudgetThreshold({
+      previousSpentPaise,
+      nextSpentPaise,
+      budgetPaise: trip.budget_paise,
+      currency: trip.currency,
+    });
+    if (!crossed) return;
+    if (crossed.exceeded || crossed.threshold >= 90) {
+      toast.error(crossed.exceeded ? 'Budget exceeded' : `${crossed.threshold}% budget alert`, crossed.message);
+    } else {
+      toast.info(`${crossed.threshold}% budget alert`, crossed.message);
+    }
+  }
+
   async function handleSaveExpense(payload) {
-    const supabase = createClient();
+    const previousSpentPaise = summary.totalTripPaise;
+    const prevItemPaise =
+      modalState.mode === 'edit' ? Number(modalState.expense?.amount_paise || 0) : 0;
+    const expectedNextSpentPaise =
+      previousSpentPaise - prevItemPaise + Number(payload.amountPaise || 0);
+
     setError('');
     setBusy(true);
 
     try {
+      if (customHandlers?.onSaveExpense) {
+        await customHandlers.onSaveExpense({
+          mode: modalState.mode,
+          expense: modalState.expense || null,
+          payload,
+        });
+        toast.success(
+          modalState.mode === 'edit' ? 'Demo expense updated' : 'Demo expense added',
+          payload.title
+        );
+        notifyBudgetThresholdIfCrossed(previousSpentPaise, expectedNextSpentPaise);
+        return;
+      }
+
+      const supabase = createClient();
       if (modalState.mode === 'edit') {
         await updateExpenseWithShares(supabase, {
           expenseId: modalState.expense.id,
+          expectedUpdatedAt: modalState.expense.updated_at || null,
           ...payload,
         });
         toast.success('Expense updated', payload.title);
@@ -241,17 +302,28 @@ export default function ExpenseTracker({
         toast.success('Expense added', payload.title);
       }
       await refreshFromDb();
+      notifyBudgetThresholdIfCrossed(previousSpentPaise, expectedNextSpentPaise);
+    } catch (err) {
+      if (err?.code === 'CONCURRENT_MODIFICATION' && !customHandlers) {
+        await refreshFromDb().catch(() => {});
+      }
+      throw err;
     } finally {
       setBusy(false);
     }
   }
 
   async function handleDeleteExpense(expense) {
-    const supabase = createClient();
     setError('');
     setBusy(true);
 
     try {
+      if (customHandlers?.onDeleteExpense) {
+        await customHandlers.onDeleteExpense(expense);
+        toast.info('Demo expense deleted', expense.title);
+        return;
+      }
+      const supabase = createClient();
       await deleteExpenseById(supabase, expense.id);
       await refreshFromDb();
       toast.info('Expense deleted', expense.title);
@@ -344,6 +416,17 @@ export default function ExpenseTracker({
           </button>
         </div>
       </section>
+
+      {/* Compact Smart Budget Pulse */}
+      <SmartBudgetPulseCard
+        budgetPaise={trip.budget_paise}
+        expenses={expenses}
+        currency={trip.currency}
+        isAdmin={isAdmin}
+        onEditBudget={onOpenBudgetModal}
+        onOpenInsights={onOpenInsights}
+        variant="compact"
+      />
 
       {/* Interactive Category Cards */}
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -664,6 +747,12 @@ export default function ExpenseTracker({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-editorial text-xl text-[#252B28]">{group.title}</h3>
+                      {groupedSummary.mostExpensiveDestination?.key === group.key &&
+                        !hasActiveFilters && (
+                          <span className="rounded-md bg-[#F9E1D3] px-2 py-0.5 text-[10px] font-semibold text-[#8F431F]">
+                            Most Expensive Destination
+                          </span>
+                        )}
                       <span
                         className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                           group.type === 'stop'

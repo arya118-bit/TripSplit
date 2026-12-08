@@ -5,14 +5,22 @@ import { fetchUserTrips } from '@/lib/supabase/trips';
 import TripsDashboard from '@/components/trips/TripsDashboard';
 import TripsLoading from './loading';
 
-async function TripsLoader() {
+async function TripsLoader({ searchParams }) {
+  const resolvedSearchParams = (await searchParams) || {};
+  const rawJoin = resolvedSearchParams.join;
+  const initialJoinCode = typeof rawJoin === 'string' ? rawJoin.trim().toUpperCase().slice(0, 16) : '';
+
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect('/login');
+    redirect(
+      initialJoinCode
+        ? `/login?next=${encodeURIComponent(`/trips?join=${initialJoinCode}`)}`
+        : '/login'
+    );
   }
 
   let trips = [];
@@ -46,13 +54,19 @@ async function TripsLoader() {
     )
     .join('|');
 
-  return <TripsDashboard key={tripsKey} initialTrips={trips} />;
+  return (
+    <TripsDashboard
+      key={`${tripsKey}:${initialJoinCode}`}
+      initialTrips={trips}
+      initialJoinCode={initialJoinCode}
+    />
+  );
 }
 
-export default function TripsPage() {
+export default function TripsPage({ searchParams }) {
   return (
     <Suspense fallback={<TripsLoading />}>
-      <TripsLoader />
+      <TripsLoader searchParams={searchParams} />
     </Suspense>
   );
 }

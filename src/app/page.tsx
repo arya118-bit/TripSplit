@@ -100,12 +100,21 @@ export default function Home() {
                   <ArrowRight className="h-4 w-4" />
                 </Link>
                 <Link
-                  href="/login"
+                  href="/demo"
                   className="inline-flex items-center gap-2 rounded-lg border border-[#D9D2C4] bg-white px-5 py-3 text-sm font-semibold text-[#252B28] transition hover:border-[#173D32]/40 hover:bg-[#F0ECE1]"
                 >
-                  Sign In with Invite Code
+                  Explore Sample Demo
                 </Link>
               </div>
+              <p className="mt-3 text-xs text-[#5A635E]">
+                Have a group invite code?{' '}
+                <Link
+                  href="/login"
+                  className="font-semibold text-[#173D32] underline decoration-[#EBA77E] underline-offset-4 hover:text-[#102B23]"
+                >
+                  Sign in to join your trip
+                </Link>
+              </p>
             </div>
 
             <div className="lg:col-span-7">

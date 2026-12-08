@@ -85,6 +85,16 @@ export default function LoginPage({ searchParams }) {
           >
             <LoginContent searchParams={searchParams} />
           </Suspense>
+
+          <p className="mt-5 text-center text-xs text-[#5A635E]">
+            Evaluating TripSplit?{' '}
+            <Link
+              href="/demo"
+              className="font-semibold text-[#173D32] underline decoration-[#EBA77E] underline-offset-4 hover:text-[#102B23]"
+            >
+              Open the interactive sample trip →
+            </Link>
+          </p>
         </div>
       </div>
     </div>

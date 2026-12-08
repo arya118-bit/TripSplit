@@ -22,7 +22,9 @@ export default function DestinationImage({
           alt={alt}
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
-          className={`h-full w-full object-cover ${imgClassName}`}
+          className={
+            imgClassName ? `h-full w-full object-cover ${imgClassName}` : 'h-full w-full object-cover'
+          }
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center text-[#D5E4D4]/70">

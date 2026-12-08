@@ -2,21 +2,22 @@
 
 import { useMemo, useState } from 'react';
 import {
+  Award,
   Compass,
+  Filter,
   Info,
   MapPin,
-  Pencil,
   Receipt,
   TrendingUp,
   Users,
-  Wallet,
 } from 'lucide-react';
-import { formatPaise, summarizeTripExpenses } from '@/lib/expenses/expenseCalculations';
+import { formatPaise } from '@/lib/expenses/expenseCalculations';
 import { summarizeExpensesByDestination } from '@/lib/expenses/destinationSummary';
 import { buildTripFairnessReport } from '@/lib/settlements/explainableFairness';
 import { TravelModeIcon } from '@/components/route/TravelModeSelector';
 import MemberBalanceExplanationModal from '@/components/settlements/MemberBalanceExplanationModal';
 import ExpenditureCharts from './ExpenditureCharts';
+import SmartBudgetPulseCard from './SmartBudgetPulseCard';
 
 export default function TripInsightsPanel({
   trip,
@@ -30,6 +31,7 @@ export default function TripInsightsPanel({
   isAdmin = false,
   onOpenBudgetModal,
   onNavigateTab,
+  onFilterExpensesByLocation,
 }) {
   const [explainedUserId, setExplainedUserId] = useState(null);
 
@@ -44,11 +46,6 @@ export default function TripInsightsPanel({
     }
     return map;
   }, [members]);
-
-  const expenseSummary = useMemo(
-    () => summarizeTripExpenses(expenses, shares, members),
-    [expenses, shares, members]
-  );
 
   const destinationSummary = useMemo(
     () =>
@@ -79,15 +76,6 @@ export default function TripInsightsPanel({
     [subLocations]
   );
 
-  const hasBudget = Number.isInteger(trip.budget_paise) && trip.budget_paise > 0;
-  const totalSpent = expenseSummary.totalTripPaise;
-  const remainingBudget = hasBudget ? trip.budget_paise - totalSpent : null;
-  const budgetUtilisationPct = hasBudget
-    ? Math.round((totalSpent / trip.budget_paise) * 1000) / 10
-    : 0;
-  const cappedPct = Math.min(100, Math.max(0, budgetUtilisationPct));
-  const isOverBudget = hasBudget && totalSpent > trip.budget_paise;
-
   const maxMemberMagnitude = useMemo(() => {
     if (!fairnessReport?.memberBreakdowns?.length) return 1;
     return Math.max(
@@ -103,131 +91,31 @@ export default function TripInsightsPanel({
       ? fairnessReport.breakdownByUserId.get(explainedUserId) || null
       : null;
 
+  const mostExpensiveStop = destinationSummary.mostExpensiveDestination;
+
   return (
     <div className="space-y-6">
-      {/* Budget Utilisation & Itinerary Cost Overview */}
-      <section className="rounded-2xl border border-[#E4DED0] bg-white p-5 shadow-[0_2px_10px_rgba(23,61,50,0.03)] sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
-              Financial Health
-            </p>
-            <h2 className="font-editorial mt-1 flex items-center gap-2 text-2xl text-[#252B28]">
-              <Wallet className="h-5 w-5 text-[#173D32]" />
-              Budget Utilisation & Pace
-            </h2>
-          </div>
-
-          {isAdmin && onOpenBudgetModal && (
-            <button
-              type="button"
-              onClick={onOpenBudgetModal}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-xs font-semibold text-[#173D32] transition hover:bg-[#D5E4D4]/50"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              {hasBudget ? 'Adjust Trip Budget' : 'Set Trip Budget'}
-            </button>
-          )}
-        </div>
-
-        {hasBudget ? (
-          <div className="mt-5 space-y-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="rounded-xl border border-[#E4DED0] bg-[#FCFBF7] p-4">
-                <p className="text-xs font-medium text-[#5A635E]">Total Trip Budget</p>
-                <p className="mt-1 font-editorial text-2xl text-[#252B28] tabular-nums">
-                  {formatPaise(trip.budget_paise, trip.currency)}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#E4DED0] bg-[#FCFBF7] p-4">
-                <p className="text-xs font-medium text-[#5A635E]">Spent to Date</p>
-                <p className="mt-1 font-editorial text-2xl text-[#173D32] tabular-nums">
-                  {formatPaise(totalSpent, trip.currency)}
-                </p>
-                <p className="mt-0.5 text-xs text-[#5A635E] tabular-nums">
-                  {budgetUtilisationPct}% of budget used
-                </p>
-              </div>
-              <div
-                className={`rounded-xl border p-4 ${
-                  isOverBudget
-                    ? 'border-[#EBA77E] bg-[#FDF1EA]'
-                    : 'border-[#B9D1B8] bg-[#EEF6EE]'
-                }`}
-              >
-                <p
-                  className={`text-xs font-medium ${
-                    isOverBudget ? 'text-[#8F431F]' : 'text-[#173D32]'
-                  }`}
-                >
-                  {isOverBudget ? 'Over Budget By' : 'Remaining Budget'}
-                </p>
-                <p
-                  className={`mt-1 font-editorial text-2xl tabular-nums ${
-                    isOverBudget ? 'text-[#8F431F]' : 'text-[#173D32]'
-                  }`}
-                >
-                  {formatPaise(Math.abs(remainingBudget), trip.currency)}
-                </p>
-                <p className="mt-0.5 text-xs text-[#5A635E]">
-                  {isOverBudget ? 'Exceeds planned cap' : 'Available within budget'}
-                </p>
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-1.5 flex items-center justify-between text-xs">
-                <span className="font-medium text-[#5A635E]">Utilisation Progress</span>
-                <span
-                  className={`font-semibold tabular-nums ${
-                    isOverBudget ? 'text-[#B43F2B]' : 'text-[#173D32]'
-                  }`}
-                >
-                  {budgetUtilisationPct}%
-                </span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EFECE3]">
-                <div
-                  className={`h-full rounded-full transition-all duration-500 ${
-                    isOverBudget ? 'bg-[#D97248]' : 'bg-[#173D32]'
-                  }`}
-                  style={{ width: `${cappedPct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 grid grid-cols-1 gap-4 rounded-xl border border-dashed border-[#DFD8C8] bg-[#FCFBF7] p-5 sm:grid-cols-3 sm:items-center">
-            <div className="sm:col-span-2">
-              <p className="text-sm font-semibold text-[#252B28]">No trip budget set yet</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#5A635E]">
-                {isAdmin
-                  ? 'Set a target budget to monitor real-time utilisation, remaining allowance, and overspending across your group.'
-                  : 'A trip admin can set a budget cap to track remaining allowance here.'}
-              </p>
-            </div>
-            <div className="text-left sm:text-right">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#5A635E]">
-                Planned Sights Est.
-              </p>
-              <p className="mt-0.5 font-editorial text-xl text-[#252B28] tabular-nums">
-                {formatPaise(estimatedItineraryCostPaise, trip.currency)}
-              </p>
-            </div>
-          </div>
-        )}
-
-        {hasBudget && estimatedItineraryCostPaise > 0 && (
-          <p className="mt-3 flex items-center gap-1.5 text-xs text-[#5A635E]">
+      {/* Smart Budget Pulse */}
+      <div className="space-y-2">
+        <SmartBudgetPulseCard
+          budgetPaise={trip.budget_paise}
+          expenses={expenses}
+          currency={trip.currency}
+          isAdmin={isAdmin}
+          onEditBudget={onOpenBudgetModal}
+          variant="full"
+        />
+        {estimatedItineraryCostPaise > 0 && (
+          <p className="flex items-center gap-1.5 px-1 text-xs text-[#5A635E]">
             <Compass className="h-3.5 w-3.5 text-[#173D32]" />
-            Planned sightseeing estimates total{' '}
+            Planned nested sightseeing estimates total{' '}
             <span className="font-semibold text-[#252B28] tabular-nums">
               {formatPaise(estimatedItineraryCostPaise, trip.currency)}
             </span>{' '}
             across {subLocations.length} itinerary places.
           </p>
         )}
-      </section>
+      </div>
 
       {/* Category-wise & Day-wise Expenditure Charts */}
       <ExpenditureCharts
@@ -372,6 +260,39 @@ export default function TripInsightsPanel({
           )}
         </div>
 
+        {mostExpensiveStop && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#EBA77E]/70 bg-[#FDF1EA]/80 px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F9E1D3] text-[#8F431F]">
+                <Award className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8F431F]">
+                  Most Expensive Destination
+                </p>
+                <p className="text-sm font-semibold text-[#252B28]">
+                  {mostExpensiveStop.title}{' '}
+                  <span className="font-normal text-[#5A635E] tabular-nums">
+                    — {mostExpensiveStop.formattedTotal} ({mostExpensiveStop.percentageOfTrip}% of
+                    total trip spend · {mostExpensiveStop.expenseCount}{' '}
+                    {mostExpensiveStop.expenseCount === 1 ? 'expense' : 'expenses'})
+                  </span>
+                </p>
+              </div>
+            </div>
+            {onFilterExpensesByLocation && (
+              <button
+                type="button"
+                onClick={() => onFilterExpensesByLocation(mostExpensiveStop.key)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EBA77E] bg-white px-3 py-1.5 text-xs font-semibold text-[#8F431F] transition hover:bg-[#FDF1EA]"
+              >
+                <Filter className="h-3 w-3" />
+                View Expenses
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-xl border border-[#B9D1B8] bg-[#EEF6EE] px-4 py-3">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-[#173D32]">
@@ -405,86 +326,116 @@ export default function TripInsightsPanel({
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-            {destinationSummary.destinationSummaryGroups.map((group) => (
-              <div
-                key={group.key}
-                className="flex flex-col justify-between rounded-xl border border-[#E4DED0] bg-[#FCFBF7] p-4"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      {group.type === 'stop' ? (
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#173D32] text-[11px] font-bold text-white">
-                          {group.stopOrder + 1}
-                        </span>
-                      ) : group.type === 'leg' ? (
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FDF1EA] text-[#8F431F]">
-                          <TravelModeIcon mode={group.transportMode} className="h-3.5 w-3.5" />
-                        </span>
-                      ) : (
-                        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EFECE3] text-[#5A635E]">
-                          <Receipt className="h-3.5 w-3.5" />
-                        </span>
-                      )}
+            {destinationSummary.destinationSummaryGroups.map((group) => {
+              const isHighestStop =
+                mostExpensiveStop && group.key === mostExpensiveStop.key;
+              return (
+                <div
+                  key={group.key}
+                  className={`flex flex-col justify-between rounded-xl border p-4 ${
+                    isHighestStop
+                      ? 'border-[#EBA77E] bg-[#FDF1EA]/35'
+                      : 'border-[#E4DED0] bg-[#FCFBF7]'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        {group.type === 'stop' ? (
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#173D32] text-[11px] font-bold text-white">
+                            {group.stopOrder + 1}
+                          </span>
+                        ) : group.type === 'leg' ? (
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FDF1EA] text-[#8F431F]">
+                            <TravelModeIcon mode={group.transportMode} className="h-3.5 w-3.5" />
+                          </span>
+                        ) : (
+                          <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EFECE3] text-[#5A635E]">
+                            <Receipt className="h-3.5 w-3.5" />
+                          </span>
+                        )}
 
-                      <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold text-[#252B28]">
-                          {group.title}
-                        </h3>
-                        <p className="truncate text-[11px] text-[#5A635E]">
-                          {group.subtitle} · {group.expenseCount}{' '}
-                          {group.expenseCount === 1 ? 'expense' : 'expenses'}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="truncate text-sm font-semibold text-[#252B28]">
+                              {group.title}
+                            </h3>
+                            {isHighestStop && (
+                              <span className="rounded-md bg-[#F9E1D3] px-1.5 py-0.5 text-[10px] font-semibold text-[#8F431F]">
+                                Most Expensive
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-[#5A635E]">
+                            {group.subtitle} · {group.expenseCount}{' '}
+                            {group.expenseCount === 1 ? 'expense' : 'expenses'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 text-right tabular-nums">
+                        <p className="text-sm font-bold text-[#252B28]">{group.formattedTotal}</p>
+                        <p className="text-[11px] text-[#5A635E]">
+                          {group.percentageOfTrip}% of trip
                         </p>
                       </div>
                     </div>
 
-                    <div className="shrink-0 text-right tabular-nums">
-                      <p className="text-sm font-bold text-[#252B28]">{group.formattedTotal}</p>
-                      <p className="text-[11px] text-[#5A635E]">{group.percentageOfTrip}% of trip</p>
+                    <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#EFECE3]">
+                      <div
+                        className={`h-full rounded-full ${
+                          isHighestStop
+                            ? 'bg-[#C76C41]'
+                            : group.type === 'stop'
+                            ? 'bg-[#173D32]'
+                            : group.type === 'leg'
+                            ? 'bg-[#EBA77E]'
+                            : 'bg-[#6E7772]'
+                        }`}
+                        style={{
+                          width: `${group.totalPaise > 0 ? Math.max(group.percentageOfTrip, 2) : 0}%`,
+                        }}
+                      />
                     </div>
                   </div>
 
-                  <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#EFECE3]">
-                    <div
-                      className={`h-full rounded-full ${
-                        group.type === 'stop'
-                          ? 'bg-[#173D32]'
-                          : group.type === 'leg'
-                          ? 'bg-[#EBA77E]'
-                          : 'bg-[#6E7772]'
-                      }`}
-                      style={{
-                        width: `${group.totalPaise > 0 ? Math.max(group.percentageOfTrip, 2) : 0}%`,
-                      }}
-                    />
-                  </div>
+                  {group.categoryBreakdown.length > 0 ? (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4DED0] pt-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.categoryBreakdown.map((cat) => (
+                          <span
+                            key={cat.category}
+                            className="inline-flex items-center gap-1.5 rounded-md border border-[#E4DED0] bg-white px-2 py-0.5 text-[11px] text-[#5A635E]"
+                          >
+                            <span
+                              className="h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: cat.color }}
+                            />
+                            <span className="font-medium text-[#252B28]">{cat.label}</span>
+                            <span className="font-semibold text-[#173D32] tabular-nums">
+                              {cat.formatted}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                      {onFilterExpensesByLocation && (
+                        <button
+                          type="button"
+                          onClick={() => onFilterExpensesByLocation(group.key)}
+                          className="shrink-0 text-[11px] font-semibold text-[#173D32] hover:underline"
+                        >
+                          Filter →
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-3 border-t border-[#E4DED0] pt-2 text-[11px] text-[#8E9690]">
+                      No expenses linked to this destination yet
+                    </p>
+                  )}
                 </div>
-
-                {group.categoryBreakdown.length > 0 ? (
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-[#E4DED0] pt-2.5">
-                    {group.categoryBreakdown.map((cat) => (
-                      <span
-                        key={cat.category}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#E4DED0] bg-white px-2 py-0.5 text-[11px] text-[#5A635E]"
-                      >
-                        <span
-                          className="h-1.5 w-1.5 rounded-full"
-                          style={{ backgroundColor: cat.color }}
-                        />
-                        <span className="font-medium text-[#252B28]">{cat.label}</span>
-                        <span className="font-semibold text-[#173D32] tabular-nums">
-                          {cat.formatted}
-                        </span>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="mt-3 border-t border-[#E4DED0] pt-2 text-[11px] text-[#8E9690]">
-                    No expenses linked to this destination yet
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

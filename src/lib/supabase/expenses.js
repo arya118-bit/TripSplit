@@ -128,8 +128,36 @@ export async function updateExpenseWithShares(
     incurredAt,
     isFixedCost,
     adminIncludedMemberIds,
+    expectedUpdatedAt = null,
   }
 ) {
+  if (expectedUpdatedAt) {
+    const { data: currentRow, error: checkError } = await supabase
+      .from('expenses')
+      .select('id, updated_at')
+      .eq('id', expenseId)
+      .maybeSingle();
+
+    if (checkError) throw checkError;
+    if (!currentRow) {
+      const deletedErr = new Error(
+        'This expense was deleted by another member. Refreshing your expense list.'
+      );
+      deletedErr.code = 'CONCURRENT_MODIFICATION';
+      throw deletedErr;
+    }
+    if (
+      currentRow.updated_at &&
+      new Date(currentRow.updated_at).getTime() !== new Date(expectedUpdatedAt).getTime()
+    ) {
+      const conflictErr = new Error(
+        'This expense was edited by another member while you had it open. Latest data has been loaded — please review and save again.'
+      );
+      conflictErr.code = 'CONCURRENT_MODIFICATION';
+      throw conflictErr;
+    }
+  }
+
   const baseArgs = {
     p_expense_id: expenseId,
     p_title: title.trim(),
@@ -199,3 +227,19 @@ export async function markTripMemberLeft(supabase, memberRowId, leftAtIso = new 
   if (error) throw error;
   return data;
 }
+
+export async function reactivateTripMember(supabase, memberRowId) {
+  const { data, error } = await supabase
+    .from('trip_members')
+    .update({ left_at: null })
+    .eq('id', memberRowId)
+    .select(`
+      id, trip_id, user_id, role, joined_at, left_at,
+      profile:profiles (id, full_name, email, avatar_url, upi_id)
+    `)
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+

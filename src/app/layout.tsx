@@ -34,7 +34,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${dmSerif.variable} ${manrope.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-[#F7F4EC] text-[#252B28]">
+      <body
+        suppressHydrationWarning
+        className="flex min-h-full flex-col bg-[#F7F4EC] text-[#252B28]"
+      >
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

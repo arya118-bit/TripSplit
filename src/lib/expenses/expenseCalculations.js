@@ -291,9 +291,12 @@ export function summarizeTripExpenses(expenses = [], shares = [], members = []) 
     };
   });
 
+  const totalRegularCostPaise = totalTripPaise - totalFixedCostPaise;
+
   return {
     totalTripPaise,
     totalFixedCostPaise,
+    totalRegularCostPaise,
     expenseCount: expenses.length,
     categoryTotalsPaise,
     memberBalances,

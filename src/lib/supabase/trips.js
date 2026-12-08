@@ -488,14 +488,84 @@ export async function updateLegTravelMode(supabase, legId, transportMode) {
   return data;
 }
 
-export async function updateTripBudget(supabase, tripId, budgetPaise) {
-  const { data, error } = await supabase
+export async function updateTripBudget(supabase, tripId, budgetPaise, expectedUpdatedAt = null) {
+  let query = supabase
     .from('trips')
     .update({ budget_paise: budgetPaise })
-    .eq('id', tripId)
-    .select('*')
-    .single();
+    .eq('id', tripId);
+
+  if (expectedUpdatedAt) {
+    query = query.eq('updated_at', expectedUpdatedAt);
+  }
+
+  const { data, error } = await query.select('*').maybeSingle();
 
   if (error) throw error;
+  if (!data) {
+    const conflictErr = new Error(
+      'This trip was updated by another member. Refresh the page to load the latest budget before saving.'
+    );
+    conflictErr.code = 'CONCURRENT_MODIFICATION';
+    throw conflictErr;
+  }
   return data;
 }
+
+export async function updateTripDetails(
+  supabase,
+  tripId,
+  {
+    title,
+    origin,
+    destination,
+    startDate,
+    endDate,
+    currency,
+    description,
+    budgetPaise,
+    expectedUpdatedAt = null,
+  }
+) {
+  const trimmedTitle = String(title || '').trim();
+  if (!trimmedTitle) {
+    throw new Error('Trip title is required.');
+  }
+  if (startDate && endDate && endDate < startDate) {
+    throw new Error('End date must be on or after the start date.');
+  }
+
+  const payload = {
+    title: trimmedTitle,
+    origin: origin !== undefined ? String(origin || '').trim() || null : undefined,
+    destination: destination !== undefined ? String(destination || '').trim() || null : undefined,
+    start_date: startDate || null,
+    end_date: endDate || null,
+    currency: currency ? String(currency).trim().toUpperCase().slice(0, 3) : 'INR',
+    description: description !== undefined ? String(description || '').trim() || null : undefined,
+  };
+
+  if (budgetPaise !== undefined) {
+    payload.budget_paise =
+      budgetPaise !== null && Number.isInteger(budgetPaise) ? budgetPaise : null;
+  }
+
+  // Strip undefined keys cleanly
+  Object.keys(payload).forEach((k) => payload[k] === undefined && delete payload[k]);
+
+  let query = supabase.from('trips').update(payload).eq('id', tripId);
+  if (expectedUpdatedAt) {
+    query = query.eq('updated_at', expectedUpdatedAt);
+  }
+
+  const { data, error } = await query.select('*').maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    const conflictErr = new Error(
+      'This trip was modified concurrently by another member. Please reload the latest details and try again.'
+    );
+    conflictErr.code = 'CONCURRENT_MODIFICATION';
+    throw conflictErr;
+  }
+  return data;
+}
+

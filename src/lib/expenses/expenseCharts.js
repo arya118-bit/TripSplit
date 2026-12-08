@@ -78,7 +78,9 @@ function formatDayLabel(dayKey) {
     month: 'short',
     day: 'numeric',
     timeZone: 'UTC',
-  }).format(date);
+  })
+    .format(date)
+    .replace(/[\u00a0\u202f]/g, ' ');
 }
 
 /**

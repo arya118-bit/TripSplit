@@ -1,30 +1,34 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowRight,
   ArrowRightLeft,
+  Award,
   BarChart2,
   Calendar,
   Check,
   Copy,
   LayoutDashboard,
+  Link2,
   Loader2,
   MapPin,
   Pencil,
   Receipt,
+  RefreshCw,
   Route,
+  Settings2,
   Sparkles,
   Users,
   Wallet,
   X,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { updateTripBudget } from '@/lib/supabase/trips';
-import { getCurrencySymbol } from '@/lib/route/travelModes';
+import { updateTripBudget, updateTripDetails } from '@/lib/supabase/trips';
+import { SUPPORTED_CURRENCIES, getCurrencySymbol } from '@/lib/route/travelModes';
 import {
   formatPaise,
   paiseToAmountString,
@@ -36,6 +40,7 @@ import DestinationImage from '@/components/ui/DestinationImage';
 import { getDestinationImage } from '@/lib/ui/destinationMedia';
 import TripOverviewDashboard from '@/components/dashboard/TripOverviewDashboard';
 import TripInsightsPanel from '@/components/dashboard/TripInsightsPanel';
+import TripWrappedPanel from '@/components/dashboard/TripWrappedPanel';
 import RoutePlanner from '@/components/route/RoutePlanner';
 import ExpenseTracker from '@/components/expenses/ExpenseTracker';
 import SettlementPlanPanel from '@/components/settlements/SettlementPlanPanel';
@@ -54,6 +59,9 @@ function normalizeWorkspaceTab(rawTab) {
       return 'balances';
     case 'insights':
       return 'insights';
+    case 'wrapped':
+    case 'recap':
+      return 'wrapped';
     case 'members':
       return 'members';
     case 'ai':
@@ -126,12 +134,27 @@ export default function TripWorkspace({
 
   const [activeTab, setActiveTab] = useState(() => normalizeWorkspaceTab(initialTab));
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pendingLocationFilter, setPendingLocationFilter] = useState('all');
 
   // Budget Modal
   const [showBudgetModal, setShowBudgetModal] = useState(false);
   const [budgetInput, setBudgetInput] = useState('');
   const [savingBudget, setSavingBudget] = useState(false);
   const [budgetError, setBudgetError] = useState('');
+
+  // Edit Trip Details Modal
+  const [showEditTripModal, setShowEditTripModal] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editOrigin, setEditOrigin] = useState('');
+  const [editDestination, setEditDestination] = useState('');
+  const [editStartDate, setEditStartDate] = useState('');
+  const [editEndDate, setEditEndDate] = useState('');
+  const [editCurrency, setEditCurrency] = useState('INR');
+  const [editDescription, setEditDescription] = useState('');
+  const [savingTrip, setSavingTrip] = useState(false);
+  const [editTripError, setEditTripError] = useState('');
 
   function selectTab(nextTab) {
     const normalized = normalizeWorkspaceTab(nextTab);
@@ -141,6 +164,22 @@ export default function TripWorkspace({
       url.searchParams.set('tab', normalized);
       window.history.replaceState(null, '', `${url.pathname}${url.search}`);
     }
+  }
+
+  function handleFilterExpensesByLocation(locationKey) {
+    setPendingLocationFilter(locationKey || 'all');
+    selectTab('expenses');
+  }
+
+  const clearPendingLocationFilter = useCallback(() => {
+    setPendingLocationFilter('all');
+  }, []);
+
+  function handleSyncWorkspace() {
+    setRefreshing(true);
+    router.refresh();
+    toast.info('Synced latest trip data');
+    setTimeout(() => setRefreshing(false), 700);
   }
 
   const activeMembers = useMemo(
@@ -172,16 +211,45 @@ export default function TripWorkspace({
 
   async function handleCopyInvite() {
     if (!trip?.invite_code) return;
-    await navigator.clipboard.writeText(trip.invite_code);
-    setCopiedCode(true);
-    toast.success('Invite code copied', `Share ${trip.invite_code} with your group.`);
-    setTimeout(() => setCopiedCode(false), 1800);
+    try {
+      await navigator.clipboard.writeText(trip.invite_code);
+      setCopiedCode(true);
+      toast.success('Invite code copied', `Share ${trip.invite_code} with your group.`);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      toast.error('Could not copy invite code');
+    }
+  }
+
+  async function handleCopyInviteLink() {
+    if (!trip?.invite_code || typeof window === 'undefined') return;
+    const link = `${window.location.origin}/trips?join=${encodeURIComponent(trip.invite_code)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedLink(true);
+      toast.success('Invite link copied', link);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      toast.error('Could not copy invite link');
+    }
   }
 
   function openBudgetModal() {
     setBudgetInput(hasBudget ? paiseToAmountString(trip.budget_paise) : '');
     setBudgetError('');
     setShowBudgetModal(true);
+  }
+
+  function openEditTripModal() {
+    setEditTitle(trip.title || '');
+    setEditOrigin(trip.origin || '');
+    setEditDestination(trip.destination || '');
+    setEditStartDate(trip.start_date || '');
+    setEditEndDate(trip.end_date || '');
+    setEditCurrency(trip.currency || 'INR');
+    setEditDescription(trip.description || '');
+    setEditTripError('');
+    setShowEditTripModal(true);
   }
 
   async function handleSaveBudget(e) {
@@ -201,8 +269,17 @@ export default function TripWorkspace({
     setSavingBudget(true);
     try {
       const supabase = createClient();
-      const updated = await updateTripBudget(supabase, trip.id, nextBudgetPaise);
-      setTrip((prev) => ({ ...prev, budget_paise: updated.budget_paise }));
+      const updated = await updateTripBudget(
+        supabase,
+        trip.id,
+        nextBudgetPaise,
+        trip.updated_at || null
+      );
+      setTrip((prev) => ({
+        ...prev,
+        budget_paise: updated.budget_paise,
+        updated_at: updated.updated_at,
+      }));
       setShowBudgetModal(false);
       toast.success(
         nextBudgetPaise ? 'Trip budget saved' : 'Trip budget cleared',
@@ -210,9 +287,51 @@ export default function TripWorkspace({
       );
       router.refresh();
     } catch (err) {
+      if (err?.code === 'CONCURRENT_MODIFICATION') {
+        router.refresh();
+      }
       setBudgetError(err?.message || 'Could not update budget.');
     } finally {
       setSavingBudget(false);
+    }
+  }
+
+  async function handleSaveTripDetails(e) {
+    e.preventDefault();
+    setEditTripError('');
+    if (!editTitle.trim()) {
+      setEditTripError('Trip title is required.');
+      return;
+    }
+    if (editStartDate && editEndDate && editEndDate < editStartDate) {
+      setEditTripError('End date must be on or after start date.');
+      return;
+    }
+
+    setSavingTrip(true);
+    try {
+      const supabase = createClient();
+      const updated = await updateTripDetails(supabase, trip.id, {
+        title: editTitle,
+        origin: editOrigin,
+        destination: editDestination,
+        startDate: editStartDate || null,
+        endDate: editEndDate || null,
+        currency: editCurrency,
+        description: editDescription,
+        expectedUpdatedAt: trip.updated_at || null,
+      });
+      setTrip(updated);
+      setShowEditTripModal(false);
+      toast.success('Trip details updated', updated.title);
+      router.refresh();
+    } catch (err) {
+      if (err?.code === 'CONCURRENT_MODIFICATION') {
+        router.refresh();
+      }
+      setEditTripError(err?.message || 'Could not update trip details.');
+    } finally {
+      setSavingTrip(false);
     }
   }
 
@@ -232,6 +351,7 @@ export default function TripWorkspace({
     },
     { id: 'balances', label: 'Balances', icon: ArrowRightLeft },
     { id: 'insights', label: 'Insights', icon: BarChart2 },
+    { id: 'wrapped', label: 'Trip Wrapped', icon: Award },
     {
       id: 'members',
       label: 'Members',
@@ -253,15 +373,34 @@ export default function TripWorkspace({
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncWorkspace}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#5A635E] transition hover:bg-[#FCFBF7] hover:text-[#173D32]"
+            title="Pull latest changes from other trip members"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Sync
+          </button>
           {isAdmin && (
-            <button
-              type="button"
-              onClick={openBudgetModal}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#252B28] transition hover:bg-[#FCFBF7]"
-            >
-              <Pencil className="h-3.5 w-3.5 text-[#173D32]" />
-              {hasBudget ? 'Edit Budget' : 'Set Budget'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={openEditTripModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#252B28] transition hover:bg-[#FCFBF7]"
+              >
+                <Settings2 className="h-3.5 w-3.5 text-[#173D32]" />
+                Edit Trip
+              </button>
+              <button
+                type="button"
+                onClick={openBudgetModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#252B28] transition hover:bg-[#FCFBF7]"
+              >
+                <Pencil className="h-3.5 w-3.5 text-[#173D32]" />
+                {hasBudget ? 'Edit Budget' : 'Set Budget'}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -279,6 +418,15 @@ export default function TripWorkspace({
                 Invite: {trip.invite_code}
               </>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyInviteLink}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DFD8C8] bg-white px-3 py-1.5 text-xs font-semibold text-[#173D32] transition hover:bg-[#FCFBF7]"
+            title="Copy shareable invite link"
+          >
+            {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+            {copiedLink ? 'Link Copied' : 'Invite Link'}
           </button>
         </div>
       </div>
@@ -397,7 +545,7 @@ export default function TripWorkspace({
           ) : (
             <>
               <p className="mt-2 font-editorial text-2xl text-[#7A837E] sm:text-3xl">Not set</p>
-              <p className="mt-1 text-xs text-[#5A635E]">
+              <div className="mt-1 text-xs text-[#5A635E]">
                 {isAdmin ? (
                   <button
                     type="button"
@@ -409,7 +557,7 @@ export default function TripWorkspace({
                 ) : (
                   'No budget cap set'
                 )}
-              </p>
+              </div>
             </>
           )}
         </div>
@@ -550,7 +698,7 @@ export default function TripWorkspace({
           </nav>
         </aside>
 
-        <main className="min-w-0">
+        <div className="min-w-0">
           {activeTab === 'overview' && (
             <TripOverviewDashboard
               trip={trip}
@@ -561,7 +709,10 @@ export default function TripWorkspace({
               expenses={expenses}
               shares={shares}
               currentUserId={userId}
+              isAdmin={isAdmin}
+              onOpenBudgetModal={openBudgetModal}
               onNavigateTab={(tab) => selectTab(tab)}
+              onFilterExpensesByLocation={handleFilterExpensesByLocation}
             />
           )}
 
@@ -597,6 +748,10 @@ export default function TripWorkspace({
               shares={shares}
               currentUserId={userId}
               isAdmin={isAdmin}
+              initialLocationFilter={pendingLocationFilter}
+              onLocationFilterConsumed={clearPendingLocationFilter}
+              onOpenBudgetModal={openBudgetModal}
+              onOpenInsights={() => selectTab('insights')}
               onExpensesUpdated={(nextExpenses, nextShares) => {
                 setExpenses(nextExpenses);
                 setShares(nextShares);
@@ -627,6 +782,20 @@ export default function TripWorkspace({
               currentUserId={userId}
               isAdmin={isAdmin}
               onOpenBudgetModal={openBudgetModal}
+              onNavigateTab={(tab) => selectTab(tab)}
+              onFilterExpensesByLocation={handleFilterExpensesByLocation}
+            />
+          )}
+
+          {activeTab === 'wrapped' && (
+            <TripWrappedPanel
+              trip={trip}
+              stops={stops}
+              subLocations={subLocations}
+              legs={legs}
+              members={members}
+              expenses={expenses}
+              shares={shares}
               onNavigateTab={(tab) => selectTab(tab)}
             />
           )}
@@ -665,7 +834,7 @@ export default function TripWorkspace({
               }}
             />
           )}
-        </main>
+        </div>
       </div>
 
       {/* Budget Update Modal */}
@@ -726,6 +895,150 @@ export default function TripWorkspace({
               >
                 {savingBudget && <Loader2 className="h-4 w-4 animate-spin" />}
                 Save Budget
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Edit Trip Details Modal */}
+      {showEditTripModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10261F]/55 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleSaveTripDetails}
+            className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E4DED0] bg-white p-6 shadow-2xl"
+          >
+            <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#EFECE3] pb-3.5">
+              <div>
+                <h2 className="font-editorial text-2xl text-[#252B28]">Edit Trip Details</h2>
+                <p className="mt-0.5 text-xs text-[#5A635E]">
+                  Update shared trip metadata visible to all group members.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowEditTripModal(false)}
+                className="rounded-lg p-1.5 text-[#5A635E] hover:bg-[#F7F4EC]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {editTripError && (
+              <div className="mb-4 rounded-xl border border-[#B43F2B]/25 bg-[#FFF7F5] px-3.5 py-2.5 text-xs text-[#8F2D1D]">
+                {editTripError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  Trip Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  Origin
+                </label>
+                <input
+                  type="text"
+                  value={editOrigin}
+                  onChange={(e) => setEditOrigin(e.target.value)}
+                  placeholder="Starting city"
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  Primary Destination
+                </label>
+                <input
+                  type="text"
+                  value={editDestination}
+                  onChange={(e) => setEditDestination(e.target.value)}
+                  placeholder="Destination city"
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  Start Date
+                </label>
+                <input
+                  type="date"
+                  value={editStartDate}
+                  onChange={(e) => setEditStartDate(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  value={editEndDate}
+                  onChange={(e) => setEditEndDate(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  Currency
+                </label>
+                <select
+                  value={editCurrency}
+                  onChange={(e) => setEditCurrency(e.target.value)}
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                >
+                  {SUPPORTED_CURRENCIES.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.name} ({opt.symbol})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                  Description
+                </label>
+                <textarea
+                  rows={2}
+                  value={editDescription}
+                  onChange={(e) => setEditDescription(e.target.value)}
+                  placeholder="Optional overview, trip goals, or booking notes..."
+                  className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2.5 border-t border-[#EFECE3] pt-4">
+              <button
+                type="button"
+                onClick={() => setShowEditTripModal(false)}
+                className="rounded-xl border border-[#DFD8C8] px-4 py-2 text-sm font-medium text-[#5A635E] hover:bg-[#F7F4EC]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingTrip}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#173D32] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#112E26] disabled:opacity-60"
+              >
+                {savingTrip && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save Changes
               </button>
             </div>
           </form>

@@ -12,7 +12,9 @@ export function formatCalendarDate(
   return new Intl.DateTimeFormat('en-IN', {
     ...options,
     timeZone: 'UTC',
-  }).format(parsed);
+  })
+    .format(parsed)
+    .replace(/[\u00a0\u202f]/g, ' ');
 }
 
 export function formatCalendarDateRange(start, end) {
@@ -40,5 +42,7 @@ export function formatIsoDateTime(
     ...(timeZone ? { timeZone } : {}),
   };
 
-  return new Intl.DateTimeFormat('en-IN', opts).format(date);
+  return new Intl.DateTimeFormat('en-IN', opts)
+    .format(date)
+    .replace(/[\u00a0\u202f]/g, ' ');
 }
