@@ -54,6 +54,18 @@ export async function PATCH(request) {
     if (body?.imported_stop_id !== undefined) {
       patch.imported_stop_id = body.imported_stop_id;
     }
+    if (body?.imported_sub_location_id !== undefined) {
+      patch.imported_sub_location_id = body.imported_sub_location_id;
+    }
+    if (body?.matched_stop_id !== undefined) {
+      patch.matched_stop_id = body.matched_stop_id;
+    }
+    if (typeof body?.parent_city_label === 'string') {
+      patch.parent_city_label = body.parent_city_label.trim().slice(0, 120) || null;
+    }
+    if (body?.day_number !== undefined) {
+      patch.day_number = Math.max(1, Math.round(Number(body.day_number) || 1));
+    }
 
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: 'No valid fields to update.' }, { status: 400 });

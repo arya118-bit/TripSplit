@@ -32,6 +32,7 @@ function computeTripDaysCount(startDate, endDate) {
 export function buildServerTripContextPrompt({
   trip,
   stops = [],
+  subLocations = [],
   legs = [],
   members = [],
   interests = [],
@@ -43,6 +44,14 @@ export function buildServerTripContextPrompt({
   const orderedStops = sortStops(stops);
   const orderedLegs = sortLegs(legs);
   const legByPair = new Map(orderedLegs.map((l) => [`${l.from_stop_id}->${l.to_stop_id}`, l]));
+
+  const subByParent = new Map();
+  for (const sub of subLocations) {
+    if (!subByParent.has(sub.parent_stop_id)) {
+      subByParent.set(sub.parent_stop_id, []);
+    }
+    subByParent.get(sub.parent_stop_id).push(sub);
+  }
 
   const activeTravellers = new Set();
   for (const m of members) {
@@ -82,7 +91,19 @@ export function buildServerTripContextPrompt({
     if (stop.departure_at) details.push(`Departure: ${formatDateTimeLine(stop.departure_at)}`);
     if (stop.duration_minutes) details.push(`Planned stay: ${formatDuration(stop.duration_minutes)}`);
     if (stop.notes) details.push(`Existing notes: ${stop.notes}`);
-    return details.length > 0 ? `${parts.join(' ')} — ${details.join(' | ')}` : parts.join(' ');
+
+    const existingSubs = subByParent.get(stop.id) || [];
+    const subSummary =
+      existingSubs.length > 0
+        ? `\n   Already planned places under ${stop.title}: ${existingSubs
+            .map((s) => `${s.name} (Day ${s.day_number || 1})`)
+            .join(', ')}`
+        : '';
+
+    return (
+      (details.length > 0 ? `${parts.join(' ')} — ${details.join(' | ')}` : parts.join(' ')) +
+      subSummary
+    );
   });
 
   const routeSegmentLines = [];
@@ -93,6 +114,8 @@ export function buildServerTripContextPrompt({
     const modeLabel = getTravelModeMeta(leg?.transport_mode || 'car').label;
     routeSegmentLines.push(`- ${from.title} -> ${to.title} via ${modeLabel}`);
   }
+
+  const mainCityList = orderedStops.map((s) => s.title).join(', ');
 
   const systemPrompt = [
     `You are TripSplit AI, an expert group travel planner.`,
@@ -105,13 +128,14 @@ export function buildServerTripContextPrompt({
     `      "date": "YYYY-MM-DD or Day 1",`,
     `      "activities": [`,
     `        {`,
-    `          "name": "Specific attraction, stop, or restaurant name",`,
-    `          "location": "Neighborhood / City, State or Country",`,
+    `          "name": "Specific attraction, sightseeing spot, or restaurant name",`,
+    `          "parent_city": "Exact main destination city name from the trip route (e.g. ${orderedStops[0]?.title || 'City'})",`,
+    `          "location": "Neighborhood / Street, City, State or Country",`,
     `          "latitude": null,`,
     `          "longitude": null,`,
     `          "description": "What to do/eat, why it fits, and any budget-friendly tip.",`,
     `          "suggested_duration": "e.g. 2 hours or 45 mins",`,
-    `          "category": "sightseeing | food | nature | history | adventure | shopping | relaxation",`,
+    `          "category": "sightseeing | food | restaurant | nature | history | adventure | shopping | relaxation | activity",`,
     `          "estimated_cost": 500`,
     `        }`,
     `      ]`,
@@ -120,8 +144,10 @@ export function buildServerTripContextPrompt({
     `}`,
     `Rules:`,
     `- Always set "latitude": null and "longitude": null (do not guess coordinates; TripSplit geocodes locations separately).`,
+    `- "parent_city" MUST identify the exact main route destination city (${mainCityList || 'Main Destination'}) that the attraction belongs to.`,
     `- "estimated_cost" must be a realistic per-person numeric estimate in ${trip?.currency || 'INR'} or null if free/unknown.`,
-    `- Sequence stops geographically to avoid backtracking and respect travel modes and travel times between stops.`,
+    `- Organize activities hierarchically under the existing main route cities in sequence without backtracking, and respect travel modes and travel times between cities.`,
+    `- Avoid duplicating already-planned places listed under a main location unless asked to refine them.`,
     `- Include restaurants/local food, sightseeing, durations, and budget-friendly options.`,
   ].join('\n');
 
@@ -131,15 +157,16 @@ export function buildServerTripContextPrompt({
     `Starting Location: ${originText}`,
     `Final Destination: ${destinationText}`,
     `Intermediate Stops: ${intermediateStops.length > 0 ? intermediateStops.join(', ') : 'None yet'}`,
+    `Main Route Cities (in order): ${mainCityList || 'Not specified'}`,
     `Trip Dates & Duration: ${dateRangeText}`,
     `Number of Travellers: ${travellerCount}`,
     `Budget: ${budgetText}`,
     trip?.description ? `Trip Notes: ${trip.description}` : null,
     ``,
-    `=== EXISTING STOPS, TIMINGS & NOTES ===`,
+    `=== EXISTING MAIN LOCATIONS, TIMINGS & SUB-LOCATIONS ===`,
     stopLines.length > 0 ? stopLines.join('\n') : 'No stops added yet.',
     ``,
-    `=== EXISTING ROUTE SEQUENCE & TRAVEL MODES ===`,
+    `=== EXISTING INTERCITY ROUTE & TRAVEL MODES ===`,
     routeSegmentLines.length > 0 ? routeSegmentLines.join('\n') : 'No travel legs defined yet.',
     ``,
     interests.length > 0 || customPreferences?.trim()

@@ -88,22 +88,22 @@ export default function ProviderSettingsModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#173D32]/40 p-4 backdrop-blur-xs">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E4DED0] bg-white p-5 shadow-xl sm:p-6">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
-              <KeyRound className="h-5 w-5 text-teal-600" />
+            <h2 className="flex items-center gap-2 font-editorial text-xl text-[#252B28]">
+              <KeyRound className="h-5 w-5 text-[#173D32]" />
               AI Provider API Settings
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-1 text-xs text-[#616A65]">
               Configure your own API key if no server environment key is set. Keys are stored only in an HttpOnly server cookie—never in browser storage or database tables.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-[#616A65] transition hover:bg-[#F7F4EC] hover:text-[#252B28]"
             aria-label="Close settings"
           >
             <X className="h-5 w-5" />
@@ -111,27 +111,27 @@ export default function ProviderSettingsModal({
         </div>
 
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+          <div className="mb-4 rounded-xl border border-[#E8B7A6] bg-[#FDF1EA] px-3.5 py-2.5 text-sm text-[#8F431F]">
             {error}
           </div>
         )}
 
         {savedNotice && (
-          <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+          <div className="mb-4 flex items-center gap-2 rounded-xl border border-[#BDD3BC] bg-[#EDF5EC] px-3.5 py-2.5 text-sm text-[#173D32]">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-[#173D32]" />
             <span>{savedNotice}</span>
           </div>
         )}
 
         <form onSubmit={handleSave} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+            <label className="mb-1.5 block text-sm font-medium text-[#252B28]">
               Provider
             </label>
             <select
               value={providerId}
               onChange={(e) => handleProviderSwitch(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500"
+              className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2.5 text-sm text-[#252B28] outline-none focus:border-[#173D32]"
             >
               {providers.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -142,8 +142,8 @@ export default function ProviderSettingsModal({
           </div>
 
           {selected?.source === 'server' && (
-            <div className="flex items-start gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-xs text-teal-900">
-              <Shield className="mt-0.5 h-4 w-4 shrink-0 text-teal-700" />
+            <div className="flex items-start gap-2 rounded-xl border border-[#BDD3BC] bg-[#EDF5EC] px-3.5 py-2.5 text-xs text-[#173D32]">
+              <Shield className="mt-0.5 h-4 w-4 shrink-0 text-[#173D32]" />
               <span>
                 An administrator server key ({selected.keyHint}) is already configured via environment variable. You can still update your preferred model below.
               </span>
@@ -151,13 +151,13 @@ export default function ProviderSettingsModal({
           )}
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+            <label className="mb-1.5 block text-sm font-medium text-[#252B28]">
               Preferred Model
             </label>
             <select
               value={preferredModel}
               onChange={(e) => setPreferredModel(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500"
+              className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2.5 text-sm text-[#252B28] outline-none focus:border-[#173D32]"
             >
               {(selected?.models || []).map((m) => (
                 <option key={m.id} value={m.id}>
@@ -168,14 +168,14 @@ export default function ProviderSettingsModal({
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+            <label className="mb-1.5 block text-sm font-medium text-[#252B28]">
               Personal API Key{' '}
               {selected?.source === 'user' && selected?.keyHint ? (
-                <span className="text-xs font-semibold text-emerald-700">
+                <span className="text-xs font-semibold text-[#173D32]">
                   (Current: {selected.keyHint})
                 </span>
               ) : (
-                <span className="text-xs font-normal text-slate-400">
+                <span className="text-xs font-normal text-[#616A65]">
                   (optional if server key exists)
                 </span>
               )}
@@ -186,17 +186,17 @@ export default function ProviderSettingsModal({
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder={`Paste your ${selected?.name} API key`}
-              className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500"
+              className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3.5 py-2.5 text-sm text-[#252B28] outline-none focus:border-[#173D32]"
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#ECE6D8] pt-3">
             {selected?.source === 'user' ? (
               <button
                 type="button"
                 disabled={saving}
                 onClick={handleClearUserKey}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8B7A6] px-3 py-2 text-xs font-semibold text-[#8F431F] transition hover:bg-[#FDF1EA] disabled:opacity-50"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 Remove Personal Key
@@ -209,14 +209,14 @@ export default function ProviderSettingsModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                className="rounded-xl border border-[#DFD8C8] px-4 py-2 text-sm font-medium text-[#252B28] transition hover:bg-[#F7F4EC]"
               >
                 Close
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-60"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#173D32] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#102B23] disabled:opacity-60"
               >
                 {saving && <Loader2 className="h-4 w-4 animate-spin" />}
                 Save Settings

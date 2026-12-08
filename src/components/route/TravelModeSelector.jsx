@@ -43,8 +43,8 @@ export default function TravelModeSelector({
             title={mode.label}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
               isSelected
-                ? 'border-teal-600 bg-teal-50 text-teal-800 shadow-2xs'
-                : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900'
+                ? 'border-[#173D32] bg-[#D5E4D4]/70 text-[#173D32] shadow-2xs'
+                : 'border-[#DFD8C8] bg-white text-[#5A635E] hover:border-[#173D32]/40 hover:bg-[#FCFBF7] hover:text-[#252B28]'
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             <Icon className="h-3.5 w-3.5 shrink-0" />

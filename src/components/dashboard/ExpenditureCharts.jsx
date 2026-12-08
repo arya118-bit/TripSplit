@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useSyncExternalStore } from 'react';
+import { useMemo } from 'react';
 import {
   Bar,
   BarChart,
@@ -15,20 +15,11 @@ import {
 } from 'recharts';
 import { BarChart3, PieChart as PieChartIcon } from 'lucide-react';
 import { getCurrencySymbol } from '@/lib/route/travelModes';
+import { useIsClient } from '@/hooks/useIsClient';
 import {
   buildCategoryExpenditureData,
   buildDailyExpenditureData,
 } from '@/lib/expenses/expenseCharts';
-
-const emptySubscribe = () => () => {};
-
-function useIsClient() {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
-  );
-}
 
 function CategoryTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
@@ -36,10 +27,10 @@ function CategoryTooltip({ active, payload }) {
   if (!item) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
-      <p className="font-bold text-slate-900">{item.label}</p>
-      <p className="mt-0.5 font-semibold text-teal-700">{item.formatted}</p>
-      <p className="text-slate-500">
+    <div className="rounded-xl border border-[#E4DED0] bg-white px-3.5 py-2.5 text-xs shadow-lg">
+      <p className="font-semibold text-[#252B28]">{item.label}</p>
+      <p className="mt-0.5 font-semibold text-[#173D32] tabular-nums">{item.formatted}</p>
+      <p className="text-[#5A635E]">
         {item.percentage}% · {item.count} {item.count === 1 ? 'expense' : 'expenses'}
       </p>
     </div>
@@ -52,20 +43,20 @@ function DailyTooltip({ active, payload, currency }) {
   if (!item) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
-      <p className="font-bold text-slate-900">
+    <div className="rounded-xl border border-[#E4DED0] bg-white px-3.5 py-2.5 text-xs shadow-lg">
+      <p className="font-semibold text-[#252B28]">
         {item.dateLabel} ({item.dayKey})
       </p>
-      <p className="mt-1 font-semibold text-slate-900">
+      <p className="mt-1 font-semibold text-[#252B28] tabular-nums">
         Total: {item.formattedTotal}
       </p>
       {item.regularPaise > 0 && (
-        <p className="text-teal-700">Trip Spend: {item.formattedRegular}</p>
+        <p className="text-[#173D32] tabular-nums">Trip Spend: {item.formattedRegular}</p>
       )}
       {item.fixedPaise > 0 && (
-        <p className="text-indigo-700">Fixed / Advance: {item.formattedFixed}</p>
+        <p className="text-[#B5653B] tabular-nums">Fixed / Advance: {item.formattedFixed}</p>
       )}
-      <p className="mt-0.5 text-slate-500">
+      <p className="mt-0.5 text-[#5A635E]">
         {item.count} {item.count === 1 ? 'expense' : 'expenses'} ({currency})
       </p>
     </div>
@@ -86,45 +77,45 @@ export default function ExpenditureCharts({
   );
 
   const dailyData = useMemo(
-    () => buildDailyExpenditureData(expenses, currency),
-    [expenses, currency]
+    () => buildDailyExpenditureData(expenses, currency, isClient ? undefined : 'UTC'),
+    [expenses, currency, isClient]
   );
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
       {/* Category-wise Expenditure Chart */}
-      <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+      <section className="flex flex-col rounded-2xl border border-[#E4DED0] bg-white p-5 shadow-[0_2px_10px_rgba(23,61,50,0.03)] sm:p-6">
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <PieChartIcon className="h-4 w-4 text-teal-600" />
+            <h2 className="font-editorial flex items-center gap-2 text-xl text-[#252B28]">
+              <PieChartIcon className="h-4 w-4 text-[#173D32]" />
               Category-wise Expenditure
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-[#5A635E]">
               Share of total spending across expense categories
             </p>
           </div>
         </div>
 
         {categoryData.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
-            <PieChartIcon className="h-7 w-7 text-slate-400" />
-            <p className="mt-2 text-sm font-semibold text-slate-700">No category data yet</p>
-            <p className="mt-1 text-xs text-slate-500">
+          <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[#DFD8C8] bg-[#FCFBF7] p-8 text-center">
+            <PieChartIcon className="h-7 w-7 text-[#8E9690]" />
+            <p className="mt-2 text-sm font-semibold text-[#252B28]">No category data yet</p>
+            <p className="mt-1 text-xs text-[#5A635E]">
               Log trip expenses to visualize your spending breakdown by category.
             </p>
             {onAddExpenseClick && (
               <button
                 type="button"
                 onClick={onAddExpenseClick}
-                className="mt-3 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-700"
+                className="mt-3 rounded-xl bg-[#173D32] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#112E26]"
               >
                 Add Expense
               </button>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 items-center gap-5 sm:grid-cols-2">
             <div className="h-56 w-full min-w-0">
               {isClient ? (
                 <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -135,8 +126,8 @@ export default function ExpenditureCharts({
                       nameKey="label"
                       cx="50%"
                       cy="50%"
-                      innerRadius={48}
-                      outerRadius={78}
+                      innerRadius={50}
+                      outerRadius={80}
                       paddingAngle={2}
                       isAnimationActive={false}
                     >
@@ -148,11 +139,11 @@ export default function ExpenditureCharts({
                   </PieChart>
                 </ResponsiveContainer>
               ) : (
-                <div className="h-full w-full animate-pulse rounded-xl bg-slate-100" />
+                <div className="h-full w-full animate-pulse rounded-xl bg-[#EFECE3]" />
               )}
             </div>
 
-            <ul className="space-y-2.5">
+            <ul className="space-y-3">
               {categoryData.map((row) => (
                 <li key={row.category} className="flex items-center justify-between gap-2 text-xs">
                   <div className="flex min-w-0 items-center gap-2">
@@ -160,11 +151,11 @@ export default function ExpenditureCharts({
                       className="h-2.5 w-2.5 shrink-0 rounded-full"
                       style={{ backgroundColor: row.color }}
                     />
-                    <span className="truncate font-medium text-slate-700">{row.label}</span>
+                    <span className="truncate font-medium text-[#252B28]">{row.label}</span>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <span className="font-bold text-slate-900">{row.formatted}</span>
-                    <span className="ml-1.5 text-slate-400">({row.percentage}%)</span>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <span className="font-semibold text-[#252B28]">{row.formatted}</span>
+                    <span className="ml-1.5 text-[#7A837E]">({row.percentage}%)</span>
                   </div>
                 </li>
               ))}
@@ -174,36 +165,36 @@ export default function ExpenditureCharts({
       </section>
 
       {/* Day-wise Expenditure Chart */}
-      <section className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+      <section className="flex flex-col rounded-2xl border border-[#E4DED0] bg-white p-5 shadow-[0_2px_10px_rgba(23,61,50,0.03)] sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <BarChart3 className="h-4 w-4 text-teal-600" />
+            <h2 className="font-editorial flex items-center gap-2 text-xl text-[#252B28]">
+              <BarChart3 className="h-4 w-4 text-[#173D32]" />
               Day-wise Expenditure
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-[#5A635E]">
               Daily spending split into trip expenses and advance/fixed costs
             </p>
           </div>
           {dailyData.length > 0 && (
-            <div className="flex items-center gap-3 text-[11px] font-medium text-slate-600">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-teal-600" />
+            <div className="flex items-center gap-3 text-[11px] font-medium text-[#5A635E]">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#173D32]" />
                 Regular
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2.5 w-2.5 rounded-xs bg-indigo-500" />
-                Fixed/Advance
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-xs bg-[#EBA77E]" />
+                Fixed / Advance
               </span>
             </div>
           )}
         </div>
 
         {dailyData.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-8 text-center">
-            <BarChart3 className="h-7 w-7 text-slate-400" />
-            <p className="mt-2 text-sm font-semibold text-slate-700">No daily spending data yet</p>
-            <p className="mt-1 text-xs text-slate-500">
+          <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[#DFD8C8] bg-[#FCFBF7] p-8 text-center">
+            <BarChart3 className="h-7 w-7 text-[#8E9690]" />
+            <p className="mt-2 text-sm font-semibold text-[#252B28]">No daily spending data yet</p>
+            <p className="mt-1 text-xs text-[#5A635E]">
               Expenses grouped by date will appear here automatically.
             </p>
           </div>
@@ -215,15 +206,15 @@ export default function ExpenditureCharts({
                   data={dailyData}
                   margin={{ top: 8, right: 8, left: -8, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E8E2D5" vertical={false} />
                   <XAxis
                     dataKey="dateLabel"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: '#5A635E' }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: '#5A635E' }}
                     axisLine={false}
                     tickLine={false}
                     tickFormatter={(v) => `${symbol}${v}`}
@@ -232,21 +223,21 @@ export default function ExpenditureCharts({
                   <Bar
                     dataKey="regularAmount"
                     stackId="day"
-                    fill="#0d9488"
+                    fill="#173D32"
                     radius={[0, 0, 0, 0]}
                     isAnimationActive={false}
                   />
                   <Bar
                     dataKey="fixedAmount"
                     stackId="day"
-                    fill="#6366f1"
+                    fill="#EBA77E"
                     radius={[4, 4, 0, 0]}
                     isAnimationActive={false}
                   />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="h-full w-full animate-pulse rounded-xl bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-xl bg-[#EFECE3]" />
             )}
           </div>
         )}

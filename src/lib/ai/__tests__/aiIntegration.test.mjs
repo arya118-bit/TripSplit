@@ -46,6 +46,7 @@ test('validateAndNormalizeItinerary validates schema and strips unverified AI co
         activities: [
           {
             name: 'Tiger Point',
+            parent_city: 'Lonavala',
             location: 'Lonavala, Maharashtra',
             latitude: 99.999, // untrusted/hallucinated AI coords must NOT be trusted
             longitude: 73.4,
@@ -63,6 +64,7 @@ test('validateAndNormalizeItinerary validates schema and strips unverified AI co
   assert.equal(normalized.days.length, 1);
   const act = normalized.days[0].activities[0];
   assert.equal(act.name, 'Tiger Point');
+  assert.equal(act.parent_city, 'Lonavala');
   assert.equal(act.latitude, null);
   assert.equal(act.longitude, null);
   assert.equal(act.coord_source, 'none');
@@ -79,7 +81,7 @@ test('parseDurationToMinutes converts common AI duration strings deterministical
   assert.equal(parseDurationToMinutes('invalid'), null);
 });
 
-test('buildServerTripContextPrompt includes DB context and targeted refinement instructions', () => {
+test('buildServerTripContextPrompt includes DB context, nested sub-locations, and targeted refinement instructions', () => {
   const { systemPrompt, userPrompt } = buildServerTripContextPrompt({
     trip: {
       title: 'Rajasthan Loop',
@@ -94,6 +96,9 @@ test('buildServerTripContextPrompt includes DB context and targeted refinement i
       { id: 's1', title: 'Delhi', stop_order: 0 },
       { id: 's2', title: 'Jaipur', stop_order: 1, notes: 'Amber Fort' },
       { id: 's3', title: 'Udaipur', stop_order: 2 },
+    ],
+    subLocations: [
+      { id: 'sub1', parent_stop_id: 's2', day_number: 2, name: 'Hawa Mahal' },
     ],
     legs: [
       { from_stop_id: 's1', to_stop_id: 's2', transport_mode: 'train', leg_order: 0 },
@@ -110,8 +115,10 @@ test('buildServerTripContextPrompt includes DB context and targeted refinement i
   });
 
   assert.match(systemPrompt, /"trip_summary"/);
+  assert.match(systemPrompt, /"parent_city"/);
   assert.match(userPrompt, /Rajasthan Loop/);
   assert.match(userPrompt, /Intermediate Stops: Jaipur/);
+  assert.match(userPrompt, /Hawa Mahal/);
   assert.match(userPrompt, /Delhi -> Jaipur via Train/);
   assert.match(userPrompt, /₹40,000\.00/);
   assert.match(userPrompt, /Make Day 2 less hectic/);

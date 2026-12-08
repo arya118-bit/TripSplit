@@ -9,6 +9,7 @@ import {
 import { checkAiRateLimit } from '@/lib/ai/server/rateLimit';
 import { geocodeItineraryLocations, geocodeLocation } from '@/lib/maps/geocoding';
 import { sortLegs, sortStops } from '@/lib/route/routePlanner';
+import { matchAllSuggestionsToStops } from '@/lib/ai/locationMatcher';
 
 export async function POST(request) {
   try {
@@ -83,7 +84,7 @@ export async function POST(request) {
     }
 
     // 2. Fetch authorized trip context directly from Supabase (RLS enforced)
-    const [tripRes, stopsRes, legsRes, membersRes, convRes] = await Promise.all([
+    const [tripRes, stopsRes, legsRes, membersRes, convRes, subLocRes] = await Promise.all([
       supabase.from('trips').select('*').eq('id', tripId).single(),
       supabase
         .from('stops')
@@ -105,6 +106,12 @@ export async function POST(request) {
         .eq('trip_id', tripId)
         .order('created_at', { ascending: true })
         .limit(12),
+      supabase
+        .from('sub_locations')
+        .select('id, parent_stop_id, name, day_number')
+        .eq('trip_id', tripId)
+        .order('day_number', { ascending: true })
+        .order('sort_order', { ascending: true }),
     ]);
 
     if (tripRes.error || !tripRes.data) {
@@ -122,6 +129,7 @@ export async function POST(request) {
     const legs = sortLegs(legsRes.data || []);
     const members = membersRes.data || [];
     const conversationHistory = convRes.error ? [] : convRes.data || [];
+    const subLocations = subLocRes.error ? [] : subLocRes.data || [];
 
     // 3. Call the selected official AI provider API directly
     let itinerary;
@@ -133,6 +141,7 @@ export async function POST(request) {
         tripContext: {
           trip,
           stops,
+          subLocations,
           legs,
           members,
           interests,
@@ -196,6 +205,36 @@ export async function POST(request) {
       }
     }
 
+    // 4b. Deterministically match every AI suggestion against existing main locations
+    const flatRawSuggestions = [];
+    for (const day of itinerary.days) {
+      (day.activities || []).forEach((act, idx) => {
+        flatRawSuggestions.push({
+          day_number: day.day,
+          day_date: day.date || null,
+          sort_order: idx,
+          name: act.name,
+          parent_city: act.parent_city || null,
+          location: act.location || null,
+          latitude: act.latitude,
+          longitude: act.longitude,
+          coord_source: act.coord_source || 'none',
+          description: act.description || null,
+          suggested_duration: act.suggested_duration || null,
+          duration_minutes: act.duration_minutes,
+          category: act.category || 'sightseeing',
+          estimated_cost: act.estimated_cost,
+          status: 'pending',
+        });
+      });
+    }
+
+    const { suggestions: mappedSuggestions } = matchAllSuggestionsToStops(
+      flatRawSuggestions,
+      updatedStops,
+      trip
+    );
+
     // 5. Persist AI generation, individual suggestions, and conversation history
     let generationRow = null;
     let suggestionRows = [];
@@ -221,41 +260,61 @@ export async function POST(request) {
     if (genError) {
       migrationWarning =
         'Generated itinerary is ready, but AI history tables require running supabase/migrations/006_ai_assistant_tables.sql.';
+      suggestionRows = mappedSuggestions;
     } else {
       generationRow = genData;
 
-      const suggestionInserts = [];
-      for (const day of itinerary.days) {
-        (day.activities || []).forEach((act, idx) => {
-          suggestionInserts.push({
-            trip_id: tripId,
-            generation_id: genData.id,
-            day_number: day.day,
-            day_date: day.date || null,
-            sort_order: idx,
-            name: act.name,
-            location: act.location || null,
-            latitude: act.latitude,
-            longitude: act.longitude,
-            coord_source: act.coord_source || 'none',
-            description: act.description || null,
-            suggested_duration: act.suggested_duration || null,
-            duration_minutes: act.duration_minutes,
-            category: act.category || 'sightseeing',
-            estimated_cost: act.estimated_cost,
-            status: 'pending',
-          });
-        });
-      }
+      const suggestionInsertsWithHierarchy = mappedSuggestions.map((act) => ({
+        trip_id: tripId,
+        generation_id: genData.id,
+        day_number: act.day_number,
+        day_date: act.day_date || null,
+        sort_order: act.sort_order,
+        name: act.name,
+        location: act.location || null,
+        latitude: act.latitude,
+        longitude: act.longitude,
+        coord_source: act.coord_source || 'none',
+        description: act.description || null,
+        suggested_duration: act.suggested_duration || null,
+        duration_minutes: act.duration_minutes,
+        category: act.category || 'sightseeing',
+        estimated_cost: act.estimated_cost,
+        status: 'pending',
+        parent_city_label: act.parent_city_label || null,
+        matched_stop_id: act.matched_stop_id || null,
+      }));
 
-      if (suggestionInserts.length > 0) {
-        const { data: insertedSuggestions } = await supabase
+      if (suggestionInsertsWithHierarchy.length > 0) {
+        let { data: insertedSuggestions, error: sugInsertErr } = await supabase
           .from('ai_suggestions')
-          .insert(suggestionInserts)
+          .insert(suggestionInsertsWithHierarchy)
           .select('*')
           .order('day_number', { ascending: true })
           .order('sort_order', { ascending: true });
-        suggestionRows = insertedSuggestions || [];
+
+        // Fallback if migration 007 columns haven't been added to ai_suggestions yet
+        if (sugInsertErr) {
+          const fallbackInserts = suggestionInsertsWithHierarchy.map(
+            ({ parent_city_label: _p, matched_stop_id: _m, ...rest }) => rest
+          );
+          const fallbackRes = await supabase
+            .from('ai_suggestions')
+            .insert(fallbackInserts)
+            .select('*')
+            .order('day_number', { ascending: true })
+            .order('sort_order', { ascending: true });
+          insertedSuggestions = (fallbackRes.data || []).map((row, idx) => ({
+            ...row,
+            parent_city_label: mappedSuggestions[idx]?.parent_city_label || null,
+            matched_stop_id: mappedSuggestions[idx]?.matched_stop_id || null,
+          }));
+          if (!migrationWarning) {
+            migrationWarning =
+              'Run supabase/migrations/007_hierarchical_sub_locations.sql in Supabase SQL Editor to persist hierarchical sub-locations.';
+          }
+        }
+        suggestionRows = insertedSuggestions || mappedSuggestions;
       }
 
       const convEntries = [];

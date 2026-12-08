@@ -15,7 +15,7 @@ export default function LocationSearchInput({
   onSelectPlace,
   placeholder = 'Search city, landmark, or address...',
   required = false,
-  iconColorClass = 'text-slate-400',
+  iconColorClass = 'text-[#616A65]',
   contextHint = '',
   inputId,
 }) {
@@ -111,9 +111,6 @@ export default function LocationSearchInput({
 
     const trimmed = (value || '').trim();
     if (trimmed.length < 2) {
-      setResults([]);
-      setHasSearched(false);
-      setSearchError('');
       return;
     }
 
@@ -146,6 +143,11 @@ export default function LocationSearchInput({
   function handleTextChange(e) {
     const nextVal = e.target.value;
     onChangeText?.(nextVal);
+    if ((nextVal || '').trim().length < 2) {
+      setResults([]);
+      setHasSearched(false);
+      setSearchError('');
+    }
     if (hasValidCoords) {
       onChangeCoords?.(null);
     }
@@ -168,28 +170,28 @@ export default function LocationSearchInput({
           }}
           placeholder={placeholder}
           autoComplete="off"
-          className="w-full rounded-xl border border-slate-200 py-2.5 pr-20 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+          className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] py-2.5 pr-20 pl-9 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:ring-2 focus:ring-[#173D32]/15"
         />
         <button
           type="button"
           onClick={() => executeSearch(value)}
           disabled={loading || (value || '').trim().length < 2}
           title="Search OpenStreetMap places"
-          className="absolute right-1.5 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45"
+          className="absolute right-1.5 inline-flex items-center gap-1 rounded-lg border border-[#DFD8C8] bg-[#F7F4EC] px-2 py-1 text-[11px] font-semibold text-[#252B28] transition hover:bg-[#EFECE3] disabled:cursor-not-allowed disabled:opacity-45"
         >
           {loading ? (
-            <Loader2 className="h-3 w-3 animate-spin text-teal-600" />
+            <Loader2 className="h-3 w-3 animate-spin text-[#173D32]" />
           ) : (
-            <Search className="h-3 w-3 text-slate-500" />
+            <Search className="h-3 w-3 text-[#616A65]" />
           )}
           Find
         </button>
       </div>
 
       {hasValidCoords && (
-        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] text-emerald-800">
-          <span className="inline-flex items-center gap-1 font-medium">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-[#EDF5EC] px-2.5 py-1 text-[11px] text-[#173D32]">
+          <span className="inline-flex items-center gap-1 font-medium tabular-nums">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#173D32]" />
             Coordinates pinned: {Number(coords.latitude).toFixed(4)}°,{' '}
             {Number(coords.longitude).toFixed(4)}°
           </span>
@@ -197,7 +199,7 @@ export default function LocationSearchInput({
             <button
               type="button"
               onClick={() => onChangeCoords(null)}
-              className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold text-emerald-700 hover:bg-emerald-100"
+              className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold text-[#173D32] hover:bg-[#D5E4D4]"
             >
               <X className="h-3 w-3" />
               Clear
@@ -207,41 +209,41 @@ export default function LocationSearchInput({
       )}
 
       {open && (loading || hasSearched || searchError) && (
-        <div className="absolute right-0 left-0 z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+        <div className="absolute right-0 left-0 z-30 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-[#DFD8C8] bg-white shadow-lg">
           {loading && results.length === 0 ? (
-            <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-slate-500">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+            <div className="flex items-center gap-2 px-3.5 py-3 text-xs text-[#616A65]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#173D32]" />
               Searching OpenStreetMap locations...
             </div>
           ) : searchError ? (
-            <div className="px-3.5 py-2.5 text-xs text-amber-800 bg-amber-50">
+            <div className="bg-[#FDF1EA] px-3.5 py-2.5 text-xs text-[#8F431F]">
               {searchError}
             </div>
           ) : results.length === 0 ? (
-            <div className="px-3.5 py-2.5 text-xs text-slate-500">
+            <div className="px-3.5 py-2.5 text-xs text-[#616A65]">
               No matching places found on OpenStreetMap. You can still save the stop name as entered.
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100" role="listbox">
+            <ul className="divide-y divide-[#ECE6D8]" role="listbox">
               {results.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
                     onClick={() => handleSelect(item)}
-                    className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-teal-50/60"
+                    className="flex w-full items-start gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-[#F7F4EC]"
                   >
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-semibold text-slate-900">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#173D32]" />
+                    <span className="block min-w-0 flex-1">
+                      <span className="block truncate text-xs font-semibold text-[#252B28]">
                         {item.name}
-                      </p>
-                      <p className="line-clamp-1 text-[11px] text-slate-500">
+                      </span>
+                      <span className="block line-clamp-1 text-[11px] text-[#616A65]">
                         {item.displayName}
-                      </p>
-                      <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      </span>
+                      <span className="mt-0.5 block font-mono text-[10px] text-[#7D8580]">
                         {item.latitude.toFixed(4)}, {item.longitude.toFixed(4)}
-                      </p>
-                    </div>
+                      </span>
+                    </span>
                   </button>
                 </li>
               ))}

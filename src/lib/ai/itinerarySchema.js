@@ -128,9 +128,16 @@ export function validateAndNormalizeItinerary(rawPayload) {
       const name = typeof rawAct.name === 'string' ? rawAct.name.trim().slice(0, 160) : '';
       if (!name) continue;
 
+      const parentCity =
+        typeof rawAct.parent_city === 'string' && rawAct.parent_city.trim()
+          ? rawAct.parent_city.trim().slice(0, 120)
+          : null;
+
       const location =
         typeof rawAct.location === 'string' && rawAct.location.trim()
           ? rawAct.location.trim().slice(0, 200)
+          : parentCity
+          ? `${name}, ${parentCity}`
           : name;
 
       const description =
@@ -151,6 +158,7 @@ export function validateAndNormalizeItinerary(rawPayload) {
       // Do not trust AI-hallucinated coordinates; they are populated only via geocoding
       activities.push({
         name,
+        parent_city: parentCity,
         location,
         latitude: null,
         longitude: null,

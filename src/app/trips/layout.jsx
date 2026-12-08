@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
+import { getSupabaseConfig } from '@/lib/supabase/config';
 import { createClient } from '@/lib/supabase/server';
 import AppHeader from '@/components/layout/AppHeader';
 
@@ -13,16 +14,21 @@ async function AuthenticatedHeader() {
     redirect('/login');
   }
 
-  return <AppHeader userEmail={user.email} />;
+  return (
+    <AppHeader
+      userEmail={user.email}
+      runtimeSupabaseConfig={getSupabaseConfig()}
+    />
+  );
 }
 
 export default function TripsLayout({ children }) {
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Suspense fallback={<div className="h-16 border-b border-slate-200 bg-white" />}>
+    <div className="min-h-screen bg-[#F7F4EC] text-[#252B28]">
+      <Suspense fallback={<div className="h-16 border-b border-[#E4DED0] bg-[#F7F4EC]" />}>
         <AuthenticatedHeader />
       </Suspense>
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">{children}</main>
     </div>
   );
 }

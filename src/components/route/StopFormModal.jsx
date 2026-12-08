@@ -75,8 +75,6 @@ export default function StopFormModal({
   function handleTitleChange(nextTitle) {
     const prevQuery = (locationName || title).trim().toLowerCase();
     setTitle(nextTitle);
-    // In edit mode, if location_name mirrored the stop title and user changes the place name,
-    // clear stale coordinates so the new destination gets freshly searched/geocoded.
     if (
       mode === 'edit' &&
       initialStop &&
@@ -166,7 +164,6 @@ export default function StopFormModal({
           ? trimmedTitle
           : locationName.trim() || trimmedTitle;
 
-      // Auto-geocode once on save if coordinates are not yet pinned
       if (!isValidLatLng(resolvedLat, resolvedLon) && effectiveLocationName) {
         try {
           const controller = new AbortController();
@@ -189,7 +186,7 @@ export default function StopFormModal({
             }
           }
         } catch {
-          // Graceful fallback: save stop even if geocoding service is unavailable
+          // Graceful fallback
         }
       }
 
@@ -218,24 +215,30 @@ export default function StopFormModal({
   const isInsertBetween = Boolean(insertContext?.prevStop && insertContext?.nextStop);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl sm:p-6">
-        <div className="mb-4 flex items-start justify-between gap-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#10261F]/55 p-4 backdrop-blur-xs">
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E4DED0] bg-white p-6 shadow-2xl">
+        <div className="mb-5 flex items-start justify-between gap-3 border-b border-[#EFECE3] pb-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
-              {mode === 'edit' ? 'Edit Stop' : isInsertBetween ? 'Insert Intermediate Stop' : 'Add Stop'}
+            <h2 className="font-editorial text-2xl text-[#252B28]">
+              {mode === 'edit'
+                ? 'Edit Main Location'
+                : isInsertBetween
+                ? 'Insert Intermediate Stop'
+                : 'Add Main Location'}
             </h2>
             {isInsertBetween && (
-              <p className="mt-0.5 text-xs text-slate-500">
-                Inserting between <span className="font-semibold text-slate-700">{insertContext.prevStop.title}</span> and{' '}
-                <span className="font-semibold text-slate-700">{insertContext.nextStop.title}</span>
+              <p className="mt-1 text-xs text-[#5A635E]">
+                Inserting between{' '}
+                <span className="font-semibold text-[#252B28]">{insertContext.prevStop.title}</span>{' '}
+                and{' '}
+                <span className="font-semibold text-[#252B28]">{insertContext.nextStop.title}</span>
               </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-[#5A635E] transition hover:bg-[#F7F4EC] hover:text-[#252B28]"
             aria-label="Close modal"
           >
             <X className="h-5 w-5" />
@@ -243,39 +246,39 @@ export default function StopFormModal({
         </div>
 
         {error && (
-          <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
+          <div className="mb-4 rounded-xl border border-[#B43F2B]/25 bg-[#FFF7F5] px-3.5 py-2.5 text-sm text-[#8F2D1D]">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
               Stop Name *
             </label>
             <div className="relative">
-              <MapPin className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <MapPin className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#7A837E]" />
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => handleTitleChange(e.target.value)}
-                placeholder="e.g., Pune, Lonavala Viewpoint, Jaipur"
-                className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+                placeholder="e.g., Mysore, Ooty, Jaipur"
+                className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] py-2.5 pr-3 pl-10 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white focus:ring-2 focus:ring-[#173D32]/15"
               />
             </div>
           </div>
 
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label className="text-sm font-medium text-slate-700">
-                Search Location / City (OpenStreetMap){' '}
-                <span className="text-xs font-normal text-slate-400">(optional)</span>
+              <label className="text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                Search Location / City{' '}
+                <span className="font-normal lowercase text-[#8E9690]">(optional)</span>
               </label>
               <button
                 type="button"
                 onClick={() => setShowManualCoords((v) => !v)}
-                className="text-xs font-medium text-teal-700 hover:text-teal-800"
+                className="text-xs font-semibold text-[#173D32] hover:underline"
               >
                 {showManualCoords ? 'Hide lat/lng' : 'Manual lat/lng'}
               </button>
@@ -296,9 +299,9 @@ export default function StopFormModal({
             />
 
             {showManualCoords && (
-              <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-[#E4DED0] bg-[#FCFBF7] p-2.5">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  <label className="mb-1 block text-[11px] font-medium text-[#5A635E]">
                     Latitude (-90 to 90)
                   </label>
                   <input
@@ -317,11 +320,11 @@ export default function StopFormModal({
                       );
                     }}
                     placeholder="19.0760"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-teal-500"
+                    className="w-full rounded-lg border border-[#DFD8C8] bg-white px-2.5 py-1.5 text-xs text-[#252B28] outline-none focus:border-[#173D32]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-600">
+                  <label className="mb-1 block text-[11px] font-medium text-[#5A635E]">
                     Longitude (-180 to 180)
                   </label>
                   <input
@@ -340,7 +343,7 @@ export default function StopFormModal({
                       );
                     }}
                     placeholder="72.8777"
-                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-teal-500"
+                    className="w-full rounded-lg border border-[#DFD8C8] bg-white px-2.5 py-1.5 text-xs text-[#252B28] outline-none focus:border-[#173D32]"
                   />
                 </div>
               </div>
@@ -349,44 +352,44 @@ export default function StopFormModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
                 Arrival Time
               </label>
               <input
                 type="datetime-local"
                 value={arrivalAt}
                 onChange={(e) => handleTimeChange(e.target.value, departureAt)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+                className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white focus:ring-2 focus:ring-[#173D32]/15"
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
                 Departure Time
               </label>
               <input
                 type="datetime-local"
                 value={departureAt}
                 onChange={(e) => handleTimeChange(arrivalAt, e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+                className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] px-3 py-2 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white focus:ring-2 focus:ring-[#173D32]/15"
               />
             </div>
           </div>
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-sm font-medium text-slate-700">
-                Stay / Stop Duration (minutes)
+              <label className="text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
+                Stay Duration (minutes)
               </label>
               <button
                 type="button"
                 onClick={handleAutoDuration}
-                className="text-xs font-medium text-teal-700 hover:text-teal-800"
+                className="text-xs font-semibold text-[#173D32] hover:underline"
               >
                 Auto-calc from times
               </button>
             </div>
             <div className="relative">
-              <Clock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Clock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#7A837E]" />
               <input
                 type="number"
                 min={0}
@@ -394,36 +397,36 @@ export default function StopFormModal({
                 value={durationMinutes}
                 onChange={(e) => setDurationMinutes(e.target.value)}
                 placeholder="e.g., 90"
-                className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+                className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] py-2.5 pr-3 pl-10 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white focus:ring-2 focus:ring-[#173D32]/15"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
               Notes
             </label>
             <div className="relative">
-              <StickyNote className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-slate-400" />
+              <StickyNote className="pointer-events-none absolute top-3 left-3.5 h-4 w-4 text-[#7A837E]" />
               <textarea
                 rows={3}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Check-in info, must-visit spots, meeting point, reminders..."
-                className="w-full rounded-xl border border-slate-200 py-2.5 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20"
+                className="w-full rounded-xl border border-[#DFD8C8] bg-[#FCFBF7] py-2.5 pr-3 pl-10 text-sm text-[#252B28] outline-none focus:border-[#173D32] focus:bg-white focus:ring-2 focus:ring-[#173D32]/15"
               />
             </div>
           </div>
 
           {mode === 'add' && insertContext && (
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <div className="space-y-3 rounded-xl border border-[#E4DED0] bg-[#FCFBF7] p-3.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#5A635E]">
                 Travel Mode Assignment
               </p>
 
               {insertContext.prevStop && (
                 <div>
-                  <p className="mb-1.5 text-xs font-medium text-slate-700">
+                  <p className="mb-1.5 text-xs font-medium text-[#252B28]">
                     {insertContext.prevStop.title} → {title.trim() || 'New Stop'}
                   </p>
                   <TravelModeSelector
@@ -437,7 +440,7 @@ export default function StopFormModal({
 
               {insertContext.nextStop && (
                 <div>
-                  <p className="mb-1.5 text-xs font-medium text-slate-700">
+                  <p className="mb-1.5 text-xs font-medium text-[#252B28]">
                     {title.trim() || 'New Stop'} → {insertContext.nextStop.title}
                   </p>
                   <TravelModeSelector
@@ -451,18 +454,18 @@ export default function StopFormModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2.5 border-t border-[#EFECE3] pt-4">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+              className="rounded-xl border border-[#DFD8C8] px-4 py-2 text-sm font-medium text-[#5A635E] transition hover:bg-[#F7F4EC]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex items-center gap-2 rounded-xl bg-[#173D32] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#112E26] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               {mode === 'edit' ? 'Save Changes' : 'Save Stop'}

@@ -180,8 +180,9 @@ export async function geocodeItineraryLocations(itinerary, tripDestination = '')
         act.location && act.location !== act.name
           ? `${act.name}, ${act.location}`
           : act.location || act.name;
+      const cityHint = act.parent_city || tripDestination;
 
-      const geo = await geocodeLocation(searchPlace, tripDestination);
+      const geo = await geocodeLocation(searchPlace, cityHint);
       lookups += 1;
 
       if (geo) {

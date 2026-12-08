@@ -47,6 +47,16 @@ export async function fetchTripExpensesAndShares(supabase, tripId) {
   };
 }
 
+function isMissingRpcSignatureError(error) {
+  const code = error?.code || '';
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    code === 'PGRST202' ||
+    msg.includes('could not find the function') ||
+    msg.includes('route_leg_id')
+  );
+}
+
 export async function createExpenseWithShares(
   supabase,
   {
@@ -59,13 +69,14 @@ export async function createExpenseWithShares(
     splitType,
     description,
     stopId,
+    routeLegId,
     incurredAt,
     isFixedCost,
     adminIncludedMemberIds,
     currency,
   }
 ) {
-  const { data, error } = await supabase.rpc('create_expense_with_shares', {
+  const baseArgs = {
     p_trip_id: tripId,
     p_title: title.trim(),
     p_amount_paise: amountPaise,
@@ -79,7 +90,23 @@ export async function createExpenseWithShares(
     p_is_fixed_cost: Boolean(isFixedCost),
     p_admin_included_member_ids: adminIncludedMemberIds || [],
     p_currency: currency || null,
+  };
+
+  const { data, error } = await supabase.rpc('create_expense_with_shares', {
+    ...baseArgs,
+    p_route_leg_id: routeLegId || null,
   });
+
+  if (error && isMissingRpcSignatureError(error)) {
+    if (routeLegId) {
+      throw new Error(
+        'Travel-leg linking requires running supabase/migrations/008_expense_route_leg_association.sql in your Supabase SQL Editor.'
+      );
+    }
+    const fallbackRes = await supabase.rpc('create_expense_with_shares', baseArgs);
+    if (fallbackRes.error) throw fallbackRes.error;
+    return fallbackRes.data;
+  }
 
   if (error) throw error;
   return data;
@@ -97,12 +124,13 @@ export async function updateExpenseWithShares(
     splitType,
     description,
     stopId,
+    routeLegId,
     incurredAt,
     isFixedCost,
     adminIncludedMemberIds,
   }
 ) {
-  const { data, error } = await supabase.rpc('update_expense_with_shares', {
+  const baseArgs = {
     p_expense_id: expenseId,
     p_title: title.trim(),
     p_amount_paise: amountPaise,
@@ -115,7 +143,23 @@ export async function updateExpenseWithShares(
     p_incurred_at: incurredAt || new Date().toISOString(),
     p_is_fixed_cost: Boolean(isFixedCost),
     p_admin_included_member_ids: adminIncludedMemberIds || [],
+  };
+
+  const { data, error } = await supabase.rpc('update_expense_with_shares', {
+    ...baseArgs,
+    p_route_leg_id: routeLegId || null,
   });
+
+  if (error && isMissingRpcSignatureError(error)) {
+    if (routeLegId) {
+      throw new Error(
+        'Travel-leg linking requires running supabase/migrations/008_expense_route_leg_association.sql in your Supabase SQL Editor.'
+      );
+    }
+    const fallbackRes = await supabase.rpc('update_expense_with_shares', baseArgs);
+    if (fallbackRes.error) throw fallbackRes.error;
+    return fallbackRes.data;
+  }
 
   if (error) throw error;
   return data;

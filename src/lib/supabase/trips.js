@@ -20,6 +20,7 @@ export async function fetchUserTrips(supabase) {
       start_date,
       end_date,
       currency,
+      budget_paise,
       invite_code,
       created_by,
       created_at,
@@ -46,6 +47,7 @@ export async function createTripWithRoute(
     currency,
     initialMode = 'car',
     description = '',
+    budgetPaise = null,
   }
 ) {
   const trimmedTitle = title.trim();
@@ -74,6 +76,13 @@ export async function createTripWithRoute(
   });
 
   if (!rpcError && rpcTrip) {
+    if (budgetPaise !== null && budgetPaise !== undefined && Number.isInteger(budgetPaise)) {
+      await supabase
+        .from('trips')
+        .update({ budget_paise: budgetPaise })
+        .eq('id', rpcTrip.id);
+      rpcTrip.budget_paise = budgetPaise;
+    }
     if (validOriginCoords || validDestCoords) {
       const { data: createdStops } = await supabase
         .from('stops')
@@ -123,6 +132,10 @@ export async function createTripWithRoute(
       start_date: startDate || null,
       end_date: endDate || null,
       currency: currency || 'INR',
+      budget_paise:
+        budgetPaise !== null && budgetPaise !== undefined && Number.isInteger(budgetPaise)
+          ? budgetPaise
+          : null,
       created_by: user.id,
     })
     .select('*')
@@ -468,6 +481,18 @@ export async function updateLegTravelMode(supabase, legId, transportMode) {
     .from('route_legs')
     .update({ transport_mode: normalizeTravelMode(transportMode) })
     .eq('id', legId)
+    .select('*')
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function updateTripBudget(supabase, tripId, budgetPaise) {
+  const { data, error } = await supabase
+    .from('trips')
+    .update({ budget_paise: budgetPaise })
+    .eq('id', tripId)
     .select('*')
     .single();
 

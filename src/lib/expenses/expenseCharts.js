@@ -5,12 +5,12 @@ import {
 } from './expenseCalculations.js';
 
 export const CATEGORY_COLORS = {
-  food: '#0d9488',
-  stay: '#6366f1',
-  transport: '#0ea5e9',
-  activity: '#f59e0b',
-  shopping: '#ec4899',
-  other: '#64748b',
+  food: '#173D32',
+  stay: '#D98254',
+  transport: '#3C6E5D',
+  activity: '#9C6B3B',
+  shopping: '#C46D5E',
+  other: '#6E7772',
 };
 
 /**
@@ -56,9 +56,15 @@ export function buildCategoryExpenditureData(expenses = [], currency = 'INR') {
   return rows.sort((a, b) => b.amountPaise - a.amountPaise);
 }
 
-function getLocalDayKey(isoString) {
+function getLocalDayKey(isoString, timeZone) {
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return null;
+  if (timeZone === 'UTC') {
+    const year = d.getUTCFullYear();
+    const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(d.getUTCDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -67,21 +73,26 @@ function getLocalDayKey(isoString) {
 
 function formatDayLabel(dayKey) {
   const [y, m, d] = dayKey.split('-').map(Number);
-  const date = new Date(y, m - 1, d);
+  const date = new Date(Date.UTC(y, m - 1, d));
   return new Intl.DateTimeFormat('en-IN', {
     month: 'short',
     day: 'numeric',
+    timeZone: 'UTC',
   }).format(date);
 }
 
 /**
  * Aggregates real expenses by calendar day in integer paise (separating regular vs fixed/advance).
  */
-export function buildDailyExpenditureData(expenses = [], currency = 'INR') {
+export function buildDailyExpenditureData(
+  expenses = [],
+  currency = 'INR',
+  timeZone = undefined
+) {
   const byDay = new Map();
 
   for (const exp of expenses) {
-    const dayKey = getLocalDayKey(exp.incurred_at || exp.created_at);
+    const dayKey = getLocalDayKey(exp.incurred_at || exp.created_at, timeZone);
     if (!dayKey) continue;
 
     if (!byDay.has(dayKey)) {
